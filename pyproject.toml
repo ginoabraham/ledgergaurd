@@ -56,9 +56,6 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/ledgerguard"]
 
-[tool.hatch.build.targets.wheel.force-include]
-"src/ledgerguard/migrations" = "ledgerguard/migrations"
-
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests", "evals"]

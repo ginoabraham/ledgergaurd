@@ -122,11 +122,12 @@ jobs:
           unzip -o tb.zip -d .tools && chmod +x .tools/tigerbeetle
           mkdir -p data
           .tools/tigerbeetle format --cluster=0 --replica=0 --replica-count=1 --development data/0_0.tigerbeetle
-          (.tools/tigerbeetle start --addresses=3000 --development data/0_0.tigerbeetle &)
       - name: Start emulators
+        run: docker compose --profile ${{ matrix.provider }} up -d --scale tigerbeetle=0
+      - name: Start TigerBeetle
         run: |
-          docker compose --profile ${{ matrix.provider }} up -d
-          docker compose --profile ${{ matrix.provider }} stop tigerbeetle || true
+          (.tools/tigerbeetle start --addresses=3000 --development data/0_0.tigerbeetle &)
+          sleep 2
       - name: Seed and run five-scenario smoke
         run: |
           sleep 15
