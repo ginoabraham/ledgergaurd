@@ -1,0 +1,24 @@
+{
+  "invoice_id": "INV-2026-5102",
+  "vendor_id": "V-1002",
+  "po_id": "PO-77011",
+  "invoice_date": "2026-11-28",
+  "currency": "USD",
+  "line_items": [
+    {
+      "line_no": 1,
+      "description": "Cat6 patch cables",
+      "quantity": 100,
+      "unit_price_cents": 350,
+      "amount_cents": 35000,
+      "gl_account": 6100
+    }
+  ],
+  "subtotal_cents": 35000,
+  "tax_cents": 2975,
+  "freight_cents": 7500,
+  "total_cents": 45475,
+  "raw_text_notes": "Freight $75.00, tax $29.75.",
+  "scenario": "scenario-2",
+  "label": "minor"
+}

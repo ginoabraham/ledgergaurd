@@ -1,0 +1,367 @@
+{
+  "vendors": [
+    {
+      "vendor_id": "V-1001",
+      "name": "Northwind Hardware Supply",
+      "status": "ACTIVE",
+      "default_expense_account": 6100,
+      "bank_account_last4": "4411",
+      "ein": "12-3456789"
+    },
+    {
+      "vendor_id": "V-1002",
+      "name": "Contoso Logistics",
+      "status": "ACTIVE",
+      "default_expense_account": 6100,
+      "bank_account_last4": "8820",
+      "ein": "98-7654321"
+    },
+    {
+      "vendor_id": "V-1003",
+      "name": "Fabrikam IT Distribution",
+      "status": "ACTIVE",
+      "default_expense_account": 6100,
+      "bank_account_last4": "1190",
+      "ein": "45-6789012"
+    },
+    {
+      "vendor_id": "V-2001",
+      "name": "Alpine Consulting Group",
+      "status": "ACTIVE",
+      "default_expense_account": 6200,
+      "bank_account_last4": "7731",
+      "ein": "33-2211009"
+    },
+    {
+      "vendor_id": "V-2002",
+      "name": "Beacon Advisory Partners",
+      "status": "ACTIVE",
+      "default_expense_account": 6200,
+      "bank_account_last4": "5529",
+      "ein": "21-1212121"
+    },
+    {
+      "vendor_id": "V-3001",
+      "name": "Tailspin Toys Wholesale",
+      "status": "ACTIVE",
+      "default_expense_account": 6100,
+      "bank_account_last4": "3301",
+      "ein": "55-5555555"
+    }
+  ],
+  "purchase_orders": [
+    {
+      "po_id": "PO-77001",
+      "vendor_id": "V-1001",
+      "description": "USB-C docking stations",
+      "quantity": 10,
+      "unit_price_cents": 12000,
+      "total_cents": 120000,
+      "expense_account": 6100,
+      "status": "OPEN"
+    },
+    {
+      "po_id": "PO-77002",
+      "vendor_id": "V-1002",
+      "description": "Network switches 24-port",
+      "quantity": 4,
+      "unit_price_cents": 45000,
+      "total_cents": 180000,
+      "expense_account": 6100,
+      "status": "OPEN"
+    },
+    {
+      "po_id": "PO-77003",
+      "vendor_id": "V-1003",
+      "description": "Laptop battery packs",
+      "quantity": 25,
+      "unit_price_cents": 3200,
+      "total_cents": 80000,
+      "expense_account": 6100,
+      "status": "OPEN"
+    },
+    {
+      "po_id": "PO-77010",
+      "vendor_id": "V-1001",
+      "description": "Monitor arms",
+      "quantity": 20,
+      "unit_price_cents": 5000,
+      "total_cents": 100000,
+      "expense_account": 6100,
+      "status": "OPEN"
+    },
+    {
+      "po_id": "PO-77011",
+      "vendor_id": "V-1002",
+      "description": "Cat6 patch cables",
+      "quantity": 100,
+      "unit_price_cents": 350,
+      "total_cents": 35000,
+      "expense_account": 6100,
+      "status": "OPEN"
+    },
+    {
+      "po_id": "PO-77012",
+      "vendor_id": "V-1003",
+      "description": "Wireless keyboards",
+      "quantity": 15,
+      "unit_price_cents": 4000,
+      "total_cents": 60000,
+      "expense_account": 6100,
+      "status": "OPEN"
+    },
+    {
+      "po_id": "PO-77013",
+      "vendor_id": "V-1001",
+      "description": "Ergonomic mice",
+      "quantity": 30,
+      "unit_price_cents": 2500,
+      "total_cents": 75000,
+      "expense_account": 6100,
+      "status": "OPEN"
+    },
+    {
+      "po_id": "PO-77020",
+      "vendor_id": "V-3001",
+      "description": "Barcode scanners",
+      "quantity": 5,
+      "unit_price_cents": 77000,
+      "total_cents": 385000,
+      "expense_account": 6100,
+      "status": "OPEN"
+    },
+    {
+      "po_id": "PO-77021",
+      "vendor_id": "V-1002",
+      "description": "Rack shelves",
+      "quantity": 8,
+      "unit_price_cents": 15000,
+      "total_cents": 120000,
+      "expense_account": 6100,
+      "status": "OPEN"
+    },
+    {
+      "po_id": "PO-77022",
+      "vendor_id": "V-1003",
+      "description": "SSD drives 1TB",
+      "quantity": 12,
+      "unit_price_cents": 9000,
+      "total_cents": 108000,
+      "expense_account": 6100,
+      "status": "OPEN"
+    },
+    {
+      "po_id": "PO-77030",
+      "vendor_id": "V-2001",
+      "description": "Q4 architecture review (SOW-19)",
+      "quantity": 1,
+      "unit_price_cents": 1200000,
+      "total_cents": 1200000,
+      "expense_account": 6200,
+      "status": "OPEN"
+    },
+    {
+      "po_id": "PO-77031",
+      "vendor_id": "V-2002",
+      "description": "Security assessment (SOW-22)",
+      "quantity": 1,
+      "unit_price_cents": 800000,
+      "total_cents": 800000,
+      "expense_account": 6200,
+      "status": "OPEN"
+    },
+    {
+      "po_id": "PO-77032",
+      "vendor_id": "V-2001",
+      "description": "Data migration advisory (SOW-25)",
+      "quantity": 1,
+      "unit_price_cents": 650000,
+      "total_cents": 650000,
+      "expense_account": 6200,
+      "status": "OPEN"
+    },
+    {
+      "po_id": "PO-77040",
+      "vendor_id": "V-1001",
+      "description": "Server rails",
+      "quantity": 6,
+      "unit_price_cents": 20000,
+      "total_cents": 120000,
+      "expense_account": 6100,
+      "status": "OPEN"
+    },
+    {
+      "po_id": "PO-77041",
+      "vendor_id": "V-1002",
+      "description": "UPS units",
+      "quantity": 3,
+      "unit_price_cents": 60000,
+      "total_cents": 180000,
+      "expense_account": 6100,
+      "status": "OPEN"
+    }
+  ],
+  "goods_receipts": [
+    {
+      "gr_id": "GR-77001",
+      "po_id": "PO-77001",
+      "quantity_received": 10,
+      "received_value_cents": 120000,
+      "received_date": "2026-11-20"
+    },
+    {
+      "gr_id": "GR-77002",
+      "po_id": "PO-77002",
+      "quantity_received": 4,
+      "received_value_cents": 180000,
+      "received_date": "2026-11-20"
+    },
+    {
+      "gr_id": "GR-77003",
+      "po_id": "PO-77003",
+      "quantity_received": 25,
+      "received_value_cents": 80000,
+      "received_date": "2026-11-20"
+    },
+    {
+      "gr_id": "GR-77010",
+      "po_id": "PO-77010",
+      "quantity_received": 20,
+      "received_value_cents": 100000,
+      "received_date": "2026-11-20"
+    },
+    {
+      "gr_id": "GR-77011",
+      "po_id": "PO-77011",
+      "quantity_received": 100,
+      "received_value_cents": 35000,
+      "received_date": "2026-11-20"
+    },
+    {
+      "gr_id": "GR-77012",
+      "po_id": "PO-77012",
+      "quantity_received": 15,
+      "received_value_cents": 60000,
+      "received_date": "2026-11-20"
+    },
+    {
+      "gr_id": "GR-77013",
+      "po_id": "PO-77013",
+      "quantity_received": 30,
+      "received_value_cents": 75000,
+      "received_date": "2026-11-20"
+    },
+    {
+      "gr_id": "GR-77020",
+      "po_id": "PO-77020",
+      "quantity_received": 5,
+      "received_value_cents": 385000,
+      "received_date": "2026-11-20"
+    },
+    {
+      "gr_id": "GR-77021",
+      "po_id": "PO-77021",
+      "quantity_received": 8,
+      "received_value_cents": 120000,
+      "received_date": "2026-11-20"
+    },
+    {
+      "gr_id": "GR-77022",
+      "po_id": "PO-77022",
+      "quantity_received": 12,
+      "received_value_cents": 108000,
+      "received_date": "2026-11-20"
+    },
+    {
+      "gr_id": "GR-77030",
+      "po_id": "PO-77030",
+      "quantity_received": 1,
+      "received_value_cents": 1200000,
+      "received_date": "2026-11-20"
+    },
+    {
+      "gr_id": "GR-77031",
+      "po_id": "PO-77031",
+      "quantity_received": 1,
+      "received_value_cents": 800000,
+      "received_date": "2026-11-20"
+    },
+    {
+      "gr_id": "GR-77032",
+      "po_id": "PO-77032",
+      "quantity_received": 1,
+      "received_value_cents": 650000,
+      "received_date": "2026-11-20"
+    },
+    {
+      "gr_id": "GR-77040",
+      "po_id": "PO-77040",
+      "quantity_received": 6,
+      "received_value_cents": 120000,
+      "received_date": "2026-11-20"
+    },
+    {
+      "gr_id": "GR-77041",
+      "po_id": "PO-77041",
+      "quantity_received": 3,
+      "received_value_cents": 180000,
+      "received_date": "2026-11-20"
+    }
+  ],
+  "vendor_policies": [
+    {
+      "vendor_id": "V-1001",
+      "allow_freight": true,
+      "freight_cap_cents": 25000,
+      "allow_tax": true,
+      "price_tolerance_bps": 0,
+      "auto_post_allowed": true,
+      "policy_summary": "Freight and sales tax billable when itemized; variances under $500 may post autonomously."
+    },
+    {
+      "vendor_id": "V-1002",
+      "allow_freight": true,
+      "freight_cap_cents": 30000,
+      "allow_tax": true,
+      "price_tolerance_bps": 0,
+      "auto_post_allowed": true,
+      "policy_summary": "Freight prepaid terms; itemized freight and tax accepted up to cap."
+    },
+    {
+      "vendor_id": "V-1003",
+      "allow_freight": true,
+      "freight_cap_cents": 20000,
+      "allow_tax": true,
+      "price_tolerance_bps": 0,
+      "auto_post_allowed": true,
+      "policy_summary": "Standard hardware terms; tax pass-through allowed."
+    },
+    {
+      "vendor_id": "V-2001",
+      "allow_freight": false,
+      "freight_cap_cents": 0,
+      "allow_tax": false,
+      "price_tolerance_bps": 0,
+      "auto_post_allowed": true,
+      "policy_summary": "Consulting billed against approved SOW; scope changes need controller approval."
+    },
+    {
+      "vendor_id": "V-2002",
+      "allow_freight": false,
+      "freight_cap_cents": 0,
+      "allow_tax": false,
+      "price_tolerance_bps": 0,
+      "auto_post_allowed": true,
+      "policy_summary": "Advisory retainer; overruns require approval."
+    },
+    {
+      "vendor_id": "V-3001",
+      "allow_freight": true,
+      "freight_cap_cents": 15000,
+      "allow_tax": true,
+      "price_tolerance_bps": 0,
+      "auto_post_allowed": true,
+      "policy_summary": "Wholesale terms; duplicate submissions are rejected."
+    }
+  ]
+}

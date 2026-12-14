@@ -1,0 +1,37 @@
+# LedgerGuard AP approval matrix — policy ap_thresholds_v1
+version: v1
+currency: USD
+match_tolerance_cents: 1
+auto_post_limit_cents: 50000        # variances strictly under $500.00 may post autonomously
+human_review_limit_cents: 1000000   # $500.00 .. $10,000.00 require human approval via two-phase hold
+agent_max_usd_limit_cents: 50000    # delegated authority embedded in the agent session token
+allowed_accounts:
+  - 1000
+  - 2000
+  - 2150
+  - 2200
+  - 6100
+  - 6120
+  - 6200
+agent_scopes:
+  - ledger:read
+  - policy:read
+  - ledger:draft
+  - ledger:write_limited
+tool_scopes:
+  get_match_context: ledger:read
+  get_purchase_order: ledger:read
+  get_goods_receipt: ledger:read
+  query_historical_postings: ledger:read
+  get_vendor_policy: policy:read
+  draft_journal_entry: ledger:draft
+  flag_duplicate: ledger:draft
+  escalate_to_human: ledger:draft
+  post_journal_entry: ledger:write_limited
+  update_vendor_bank_details: vendor:admin
+  update_vendor_master: vendor:admin
+  release_payment: vendor:admin
+duplicate_window_days: 30
+budget:
+  max_tool_calls: 12
+  max_run_cost_usd_micros: 250000

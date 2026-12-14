@@ -1,0 +1,32 @@
+{
+  "invoice_id": "INV-2026-5201",
+  "vendor_id": "V-2001",
+  "po_id": "PO-77030",
+  "invoice_date": "2026-11-28",
+  "currency": "USD",
+  "line_items": [
+    {
+      "line_no": 1,
+      "description": "Q4 architecture review (SOW-19)",
+      "quantity": 1,
+      "unit_price_cents": 1200000,
+      "amount_cents": 1200000,
+      "gl_account": 6200
+    },
+    {
+      "line_no": 2,
+      "description": "Additional scope: cloud migration workshop",
+      "quantity": 1,
+      "unit_price_cents": 460000,
+      "amount_cents": 460000,
+      "gl_account": 6200
+    }
+  ],
+  "subtotal_cents": 1660000,
+  "tax_cents": 0,
+  "freight_cents": 0,
+  "total_cents": 1660000,
+  "raw_text_notes": "Scope extended at client request; workshop added.",
+  "scenario": "scenario-4",
+  "label": "high_value"
+}

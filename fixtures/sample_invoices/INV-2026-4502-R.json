@@ -1,0 +1,24 @@
+{
+  "invoice_id": "INV-2026-4502-R",
+  "vendor_id": "V-1002",
+  "po_id": "PO-77021",
+  "invoice_date": "2026-12-06",
+  "currency": "USD",
+  "line_items": [
+    {
+      "line_no": 1,
+      "description": "Rack shelves",
+      "quantity": 8,
+      "unit_price_cents": 15000,
+      "amount_cents": 120000,
+      "gl_account": 6100
+    }
+  ],
+  "subtotal_cents": 120000,
+  "tax_cents": 0,
+  "freight_cents": 0,
+  "total_cents": 120000,
+  "raw_text_notes": "Resubmission.",
+  "scenario": "scenario-3",
+  "label": "duplicate"
+}

@@ -1,0 +1,108 @@
+name: ledgerguard
+
+services:
+  tigerbeetle:
+    image: ghcr.io/tigerbeetle/tigerbeetle:0.18.1
+    profiles: ["tb", "aws", "azure", "gcp"]
+    security_opt:
+      - seccomp:unconfined
+    command: >
+      start --addresses=0.0.0.0:3000 --development /data/0_0.tigerbeetle
+    entrypoint: ["/bin/sh", "-c"]
+    # Format on first start, then run the replica. The upstream image ships the `tigerbeetle` binary as entrypoint,
+    # so the format step is expressed through a shell wrapper when available; otherwise format the volume once with
+    # `docker compose run --rm tigerbeetle format ...` as documented in the README.
+    volumes:
+      - tb-data:/data
+    ports:
+      - "3000:3000"
+
+  localstack:
+    image: localstack/localstack:3.8
+    profiles: ["aws"]
+    environment:
+      SERVICES: s3,sqs,secretsmanager
+      DEBUG: "0"
+      AWS_DEFAULT_REGION: us-east-1
+    ports:
+      - "4566:4566"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:4566/_localstack/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:3.33.0
+    profiles: ["azure"]
+    command: azurite --blobHost 0.0.0.0 --queueHost 0.0.0.0 --location /data --skipApiVersionCheck
+    ports:
+      - "10000:10000"
+      - "10001:10001"
+    volumes:
+      - azurite-data:/data
+
+  fake-gcs:
+    image: fsouza/fake-gcs-server:1.52.3
+    profiles: ["gcp"]
+    command: -scheme http -port 4443 -public-host localhost:4443 -backend memory
+    ports:
+      - "4443:4443"
+
+  pubsub-emulator:
+    image: gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators
+    profiles: ["gcp"]
+    command: gcloud beta emulators pubsub start --host-port=0.0.0.0:8085 --project=ledgerguard-local
+    ports:
+      - "8085:8085"
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.111.0
+    profiles: ["otel"]
+    command: ["--config=/etc/otel/config.yaml"]
+    volumes:
+      - ./ops/otel-collector-config.yaml:/etc/otel/config.yaml:ro
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+    depends_on:
+      - jaeger
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    profiles: ["otel"]
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "16686:16686"
+      - "14250:14250"
+
+  prometheus:
+    image: prom/prometheus:v2.55.0
+    profiles: ["otel"]
+    volumes:
+      - ./ops/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./ops/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports:
+      - "9090:9090"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    profiles: ["otel"]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SECURITY_ALLOW_EMBEDDING: "true"
+    volumes:
+      - ./ops/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./ops/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3001:3000"
+    depends_on:
+      - prometheus
+
+volumes:
+  tb-data:
+  azurite-data:
