@@ -90,18 +90,18 @@ class TokenIssuer:
         settings: Settings | None = None,
         *,
         registry: SessionJtiStore | None = None,
-        private_key: Ed25519PrivateKey | None = None,
-        public_key: Ed25519PublicKey | None = None,
+        signer: Ed25519PrivateKey | None = None,
+        verifier: Ed25519PublicKey | None = None,
     ) -> None:
         self.settings = settings or get_settings()
         self._registry: SessionJtiStore = registry if registry is not None else MemorySessionJtiStore()
-        self._private: Ed25519PrivateKey | None = private_key
+        self._private: Ed25519PrivateKey | None = signer
         if self._private is None and signing_key:
             self._private = ed25519_private_key(signing_key)
         if self._private is not None:
             self._public = self._private.public_key()
-        elif public_key is not None:
-            self._public = public_key
+        elif verifier is not None:
+            self._public = verifier
         else:
             raise AuthenticationError("session verification requires an Ed25519 public key")
 
@@ -115,7 +115,7 @@ class TokenIssuer:
 
     def for_verifier(self) -> TokenIssuer:
         """Return a verifier that shares the jti registry and holds only the public key."""
-        return TokenIssuer(settings=self.settings, registry=self._registry, public_key=self._public)
+        return TokenIssuer(settings=self.settings, registry=self._registry, verifier=self._public)
 
     def issue(
         self,
