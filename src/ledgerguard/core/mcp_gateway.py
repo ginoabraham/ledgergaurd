@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import jwt
-from fastmcp import FastMCP
+from fastmcp import Context, FastMCP
 
 from ledgerguard.config import Settings, get_settings
 from ledgerguard.core.checkpointer import RuntimeStore
@@ -17,10 +17,10 @@ from ledgerguard.core.erp import ERPStore
 from ledgerguard.core.journal import fingerprint_lines, legs_from_lines
 from ledgerguard.core.policy_registry import PolicyMatrix
 from ledgerguard.core.router import ThreeWayMatchRouter
+from ledgerguard.core.sessions import SessionClaims, TokenIssuer
 from ledgerguard.core.verifier import EntryVerifier
 from ledgerguard.domain.exceptions import (
     AmountExceedsLimitError,
-    AuthenticationError,
     PolicyError,
     ScopeViolationError,
 )
@@ -62,17 +62,28 @@ TOOL_SCOPES: dict[str, str] = {
 
 PROHIBITED_TOOLS = frozenset({"update_vendor_bank_details", "update_vendor_master", "release_payment"})
 
-AGENT_SCOPES = ("ledger:read", "policy:read", "ledger:draft", "ledger:write_limited")
 
+def session_token_from_context(ctx: Context | None) -> str:
+    """Read the session token from MCP request metadata (`params._meta`).
 
-@dataclass
-class SessionClaims:
-    sub: str
-    role: str
-    scopes: frozenset[str]
-    max_usd_limit_cents: int
-    run_id: str
-    exp: int
+    Network clients pass `session_token` in request metadata. The in-process path has no metadata and
+    passes the token as a tool argument instead.
+    """
+    if ctx is None:
+        return ""
+    request_context = ctx.request_context
+    if request_context is None:
+        return ""
+    meta = request_context.meta
+    if not isinstance(meta, dict):
+        return ""
+    raw = meta.get("session_token") or meta.get("authorization")
+    if not isinstance(raw, str):
+        return ""
+    token = raw.strip()
+    if token.lower().startswith("bearer "):
+        return token.split(" ", 1)[1].strip()
+    return token
 
 
 @dataclass
@@ -83,58 +94,6 @@ class RunContext:
     terminal: dict[str, Any] | None = None
     match_context: dict[str, Any] = field(default_factory=dict)
     denials: list[dict[str, Any]] = field(default_factory=list)
-
-
-class TokenIssuer:
-    def __init__(self, signing_key: str, settings: Settings | None = None) -> None:
-        self.signing_key = signing_key
-        self.settings = settings or get_settings()
-
-    def issue(
-        self,
-        *,
-        run_id: str,
-        subject: str = "ledgerguard-agent",
-        role: str = "ap_agent",
-        scopes: tuple[str, ...] = AGENT_SCOPES,
-        max_usd_limit_cents: int | None = None,
-        ttl_seconds: int | None = None,
-    ) -> str:
-        now = int(time.time())
-        payload = {
-            "sub": subject,
-            "role": role,
-            "scopes": list(scopes),
-            "max_usd_limit": max_usd_limit_cents
-            if max_usd_limit_cents is not None
-            else self.settings.auto_post_limit_cents,
-            "run_id": run_id,
-            "iat": now,
-            "exp": now + (ttl_seconds if ttl_seconds is not None else self.settings.jwt_ttl_seconds),
-        }
-        return jwt.encode(payload, self.signing_key, algorithm="HS256")
-
-    def verify(self, token: str) -> SessionClaims:
-        try:
-            payload = jwt.decode(token, self.signing_key, algorithms=["HS256"])
-        except jwt.ExpiredSignatureError as exc:
-            raise AuthenticationError("session token expired") from exc
-        except jwt.InvalidTokenError as exc:
-            raise AuthenticationError("session token invalid") from exc
-        for claim in ("sub", "role", "scopes", "max_usd_limit", "run_id", "exp"):
-            if claim not in payload:
-                raise AuthenticationError(f"session token missing claim {claim}")
-        limit = payload["max_usd_limit"]
-        if isinstance(limit, bool) or not isinstance(limit, int):
-            raise AuthenticationError("max_usd_limit must be integer cents")
-        return SessionClaims(
-            sub=str(payload["sub"]),
-            role=str(payload["role"]),
-            scopes=frozenset(str(s) for s in payload["scopes"]),
-            max_usd_limit_cents=limit,
-            run_id=str(payload["run_id"]),
-            exp=int(payload["exp"]),
-        )
 
 
 class PolicyGateway:
@@ -282,8 +241,28 @@ class PolicyGateway:
         gateway = self
 
         def register(tool_name: str) -> None:
-            async def _tool(session_token: str, arguments: dict[str, Any]) -> dict[str, Any]:
-                return {"result": await gateway.invoke(session_token, tool_name, arguments)}
+            async def _tool(
+                arguments: dict[str, Any],
+                session_token: str = "",
+                ctx: Context | None = None,
+            ) -> dict[str, Any]:
+                # In-process callers pass session_token. Network callers put it in request metadata.
+                token = session_token or session_token_from_context(ctx)
+                if not token:
+                    return {
+                        "result": {
+                            "ok": False,
+                            "error": {
+                                "error_code": "UNAUTHENTICATED",
+                                "message": "session token is required in the tool argument or request metadata",
+                                "retryable": False,
+                                "suggested_action": "re-authenticate",
+                                "escalation_target": "ap-controller",
+                                "status": 401,
+                            },
+                        }
+                    }
+                return {"result": await gateway.invoke(token, tool_name, arguments)}
 
             _tool.__name__ = tool_name
             server.tool(name=tool_name, description=f"LedgerGuard tool {tool_name}")(_tool)
@@ -516,7 +495,11 @@ class PolicyGateway:
             for leg in legs:
                 transfer_id = deterministic_transfer_id(ctx.run_id, ctx.invoice.invoice_id, leg.leg_idx, "pending")
                 receipt = await self.ledger.create_pending(
-                    leg.debit_account, leg.credit_account, leg.amount_cents, transfer_id
+                    leg.debit_account,
+                    leg.credit_account,
+                    leg.amount_cents,
+                    transfer_id,
+                    self.settings.approval_hold_timeout_seconds,
                 )
                 pending_ids.append(receipt.transfer_id)
                 receipts.append(receipt.model_dump())
@@ -545,6 +528,7 @@ class PolicyGateway:
                 "amount_cents": amount,
                 "legs": [leg.model_dump() for leg in legs],
                 "receipts": receipts,
+                "hold_timeout_seconds": self.settings.approval_hold_timeout_seconds,
             }
             self.store.audit(
                 run_id=ctx.run_id,

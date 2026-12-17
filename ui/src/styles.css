@@ -132,6 +132,9 @@ body {
   gap: 4px;
   font-size: 12px;
 }
+.line-editor input {
+  width: 8rem;
+}
 input,
 select {
   padding: 6px 8px;

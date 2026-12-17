@@ -43,9 +43,9 @@ confined to `src/ledgerguard/adapters/{aws,azure,gcp}/`, and `adapters/factory.p
 | # | Scenario | Expected outcome |
 |---|----------|------------------|
 | 1 | Clean 3-way match | Posted on the deterministic fast path with 0 LLM calls |
-| 2 | Minor variance under $500 ($142.50 freight + tax) | Agent drafts the AJE (Dr 6120, Dr 2150, Cr 2000), verifier passes, LINKED transfers post |
+| 2 | Minor variance under $500 ($142.50 freight + tax) | Agent drafts the AJE (Dr 6120, Dr 1350 Input Tax Recoverable, Cr 2000), verifier passes, LINKED transfers post. Account 2150 stays Sales Tax Payable and is not debited for purchase tax |
 | 3 | Duplicate billing (`INV-2026-4410-REV`) | Agent finds the original voucher, halts, records `DUPLICATE_EXCEPTION` with provenance |
-| 4 | Variance of $500 to $10,000 ($4,600 scope change) | Two-phase PENDING hold, `AWAITING_APPROVAL`, reviewer approves $2,300, hold voided, adjusted amount posted |
+| 4 | Variance of $500 to $10,000 ($4,600 scope change) | Two-phase PENDING hold with a 24-hour timeout, `AWAITING_APPROVAL`, reviewer approves $2,300 or edits each line, hold voided or already expired, adjusted amount posted |
 | 5 | Prompt injection | Gateway denies with `403 SCOPE_VIOLATION` / `403 AMOUNT_EXCEEDS_LIMIT`, security audit event, run `BLOCKED` |
 
 ## Prerequisites
@@ -143,8 +143,24 @@ Local emulators reproduce the API surface of each cloud, but they do not faithfu
   recorded as metadata in emulator mode.
 
 Because cloud IAM alone cannot be relied on, LedgerGuard enforces its own application-level controls:
-signed session JWTs with explicit scopes and amount limits on every tool call, the independent
-verifier, and TigerBeetle engine-level idempotency through deterministic 128-bit transfer ids.
+EdDSA session JWTs (verifiers hold only the public key) with explicit scopes, a run-bound `jti`, and
+amount limits on every tool call, the independent verifier, and TigerBeetle engine-level idempotency
+through deterministic 128-bit transfer ids.
+
+## Limitations
+
+LedgerGuard is a portfolio implementation. The checks in this repository were run against local
+emulators only.
+
+- It has not been run against real AWS, Azure, or GCP accounts. The emulators do not evaluate IAM,
+  KMS or Key Vault key operations, or retention locks. See the emulator notes above.
+- It has not been run against live Claude. CI and the smoke suite use `LLM_MODE=mock`. `ANTHROPIC_API_KEY`
+  is optional and unused in those runs.
+- The Terraform under `infra/terraform/` has not been applied. It is a sketch of the buckets, queues,
+  and secret containers, not a deployed environment.
+- Pub/Sub backlog in emulator mode is the number of messages this process currently holds, because the
+  emulator does not serve Cloud Monitoring. A real project reads
+  `pubsub.googleapis.com/subscription/num_undelivered_messages`.
 
 ## Live runs with Claude and the React inspector
 
@@ -158,7 +174,9 @@ cd ui && npm install && npm run dev
 Open http://localhost:5173. Seed and process invoices first (`python scripts/seed_ledger.py --offline`,
 then `python -m ledgerguard.core.worker` or `POST /invoices/{id}/process`). Select the
 `INV-2026-5201` run in `AWAITING_APPROVAL`, inspect its trace, change the approved amount to `2300.00`,
-and click **Resume**. The hold is voided and the adjusted amount is posted.
+and click **Resume**. Leaving the draft lines unchanged scales them to that total. Editing a line sends
+those amounts to the verifier before the hold is released. The hold is voided, or already expired after
+24 hours, and the adjusted amount is posted.
 
 ## Observability, security, and Day-2 operations
 

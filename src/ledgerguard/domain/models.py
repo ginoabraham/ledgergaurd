@@ -39,6 +39,7 @@ Cents = Annotated[int, BeforeValidator(_coerce_cents)]
 NAMESPACE_LEDGERGUARD = uuid.uuid5(uuid.NAMESPACE_URL, "https://ledgerguard.local/namespace")
 
 ACCOUNT_CASH = 1000
+ACCOUNT_INPUT_TAX = 1350
 ACCOUNT_AP_CONTROL = 2000
 ACCOUNT_SALES_TAX = 2150
 ACCOUNT_ACCRUED = 2200
@@ -48,6 +49,7 @@ ACCOUNT_CONSULTING = 6200
 
 CHART_OF_ACCOUNTS: dict[int, str] = {
     ACCOUNT_CASH: "Cash / Clearing",
+    ACCOUNT_INPUT_TAX: "Input Tax Recoverable",
     ACCOUNT_AP_CONTROL: "Accounts Payable Control",
     ACCOUNT_SALES_TAX: "Sales Tax Payable",
     ACCOUNT_ACCRUED: "Accrued Expenses",
@@ -56,7 +58,10 @@ CHART_OF_ACCOUNTS: dict[int, str] = {
     ACCOUNT_CONSULTING: "Professional & Consulting Fees",
 }
 
-ASSET_OR_EXPENSE_ACCOUNTS = frozenset({ACCOUNT_CASH, ACCOUNT_HARDWARE, ACCOUNT_FREIGHT, ACCOUNT_CONSULTING})
+# 2150 is a liability for tax collected on sales. Purchase sales tax is an asset (1350), not a debit to 2150.
+ASSET_OR_EXPENSE_ACCOUNTS = frozenset(
+    {ACCOUNT_CASH, ACCOUNT_INPUT_TAX, ACCOUNT_HARDWARE, ACCOUNT_FREIGHT, ACCOUNT_CONSULTING}
+)
 
 
 def deterministic_transfer_id(run_id: str, invoice_id: str, leg_idx: int, action: str) -> int:
@@ -219,6 +224,9 @@ class TransferReceipt(BaseModel):
     debit_account: int = 0
     credit_account: int = 0
     pending: bool = False
+    timeout_seconds: int = 0
+    timestamp_ns: int = 0
+    expired: bool = False
 
 
 class LLMToolCall(BaseModel):

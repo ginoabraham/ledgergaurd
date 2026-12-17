@@ -18,6 +18,29 @@ log = get_logger("ledgerguard.ledger")
 
 LEDGER_CODE_JOURNAL = 1
 _OK = {tb.CreateTransferStatus.CREATED, tb.CreateTransferStatus.EXISTS}
+_RELEASED_HOLD_ERRORS = (
+    "pending_transfer_expired",
+    "pending_transfer_already_voided",
+    "pending_transfer_not_pending",
+    "pending_transfer_not_found",
+)
+
+
+def pending_transfer_expired(timestamp_ns: int, timeout_seconds: int, *, now_ns: int | None = None) -> bool:
+    """True when a pending transfer's timeout has elapsed.
+
+    TigerBeetle stores `timeout` in seconds and `timestamp` in nanoseconds. A timeout of zero never expires.
+    """
+    if timeout_seconds <= 0 or timestamp_ns <= 0:
+        return False
+    now = time.time_ns() if now_ns is None else now_ns
+    return now >= timestamp_ns + int(timeout_seconds) * 1_000_000_000
+
+
+def hold_already_released(exc: BaseException) -> bool:
+    """True when voiding failed because the cluster already released the pending hold."""
+    text = str(exc).lower()
+    return any(code in text for code in _RELEASED_HOLD_ERRORS)
 
 
 def _status_name(status: Any) -> str:
@@ -115,10 +138,18 @@ class TigerBeetleLedger:
         ]
 
     async def create_pending(
-        self, debit_account: int, credit_account: int, amount_cents: int, transfer_id: int
+        self,
+        debit_account: int,
+        credit_account: int,
+        amount_cents: int,
+        transfer_id: int,
+        timeout_seconds: int | None = None,
     ) -> TransferReceipt:
         if amount_cents <= 0:
             raise LedgerError("pending amount must be positive integer cents", retryable=False)
+        timeout = self.settings.approval_hold_timeout_seconds if timeout_seconds is None else timeout_seconds
+        if isinstance(timeout, bool) or not isinstance(timeout, int) or timeout <= 0 or timeout > 0xFFFFFFFF:
+            raise LedgerError("pending timeout must be a positive number of seconds", retryable=False)
         transfer = tb.Transfer(
             id=transfer_id,
             debit_account_id=debit_account,
@@ -127,7 +158,7 @@ class TigerBeetleLedger:
             ledger=self.settings.ledger_id,
             code=LEDGER_CODE_JOURNAL,
             flags=tb.TransferFlags.PENDING,
-            timeout=0,
+            timeout=timeout,
         )
         results = await self._create_transfers([transfer], "create_pending")
         return TransferReceipt(
@@ -137,6 +168,8 @@ class TigerBeetleLedger:
             debit_account=debit_account,
             credit_account=credit_account,
             pending=True,
+            timeout_seconds=timeout,
+            timestamp_ns=int(getattr(results[0], "timestamp", 0) or 0),
         )
 
     async def void_pending(self, pending_id: int, void_transfer_id: int) -> TransferReceipt:
@@ -170,6 +203,8 @@ class TigerBeetleLedger:
         if not found:
             return None
         t = found[0]
+        timeout_seconds = int(t.timeout)
+        timestamp_ns = int(t.timestamp)
         return TransferReceipt(
             transfer_id=str(t.id),
             status="found",
@@ -177,6 +212,9 @@ class TigerBeetleLedger:
             debit_account=int(t.debit_account_id),
             credit_account=int(t.credit_account_id),
             pending=bool(t.flags & tb.TransferFlags.PENDING),
+            timeout_seconds=timeout_seconds,
+            timestamp_ns=timestamp_ns,
+            expired=pending_transfer_expired(timestamp_ns, timeout_seconds),
         )
 
     async def account_balances(self) -> dict[int, dict[str, int]]:

@@ -7,8 +7,9 @@ human_review_limit_cents: 1000000   # $500.00 .. $10,000.00 require human approv
 agent_max_usd_limit_cents: 50000    # delegated authority embedded in the agent session token
 allowed_accounts:
   - 1000
+  - 1350  # Input Tax Recoverable. Purchase sales tax posts here.
   - 2000
-  - 2150
+  - 2150  # Sales Tax Payable. Tax collected on sales only; never a purchase-tax debit.
   - 2200
   - 6100
   - 6120

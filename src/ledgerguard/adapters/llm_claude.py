@@ -14,7 +14,7 @@ from ledgerguard.domain.models import (
     ACCOUNT_AP_CONTROL,
     ACCOUNT_CONSULTING,
     ACCOUNT_FREIGHT,
-    ACCOUNT_SALES_TAX,
+    ACCOUNT_INPUT_TAX,
     LLMResponse,
     LLMToolCall,
 )
@@ -292,10 +292,10 @@ class MockLLMAdapter:
             if tax:
                 lines.append(
                     {
-                        "account_code": ACCOUNT_SALES_TAX,
+                        "account_code": ACCOUNT_INPUT_TAX,
                         "debit_cents": tax,
                         "credit_cents": 0,
-                        "memo": "Sales tax on invoice",
+                        "memo": "Input tax recoverable",
                     }
                 )
             lines.append(

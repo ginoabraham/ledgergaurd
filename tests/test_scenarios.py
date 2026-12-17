@@ -68,6 +68,9 @@ async def test_scenario_2_minor_variance_posts(engine: Any) -> None:
     assert result["outcome"]["amount_cents"] == 14_250
     drafts = engine.store_ref.drafts_for_run(result["run_id"])
     assert drafts and drafts[0]["verified"] == 1
+    accounts = {line["account_code"] for line in json.loads(drafts[0]["draft_json"])["lines"]}
+    assert 1350 in accounts
+    assert 2150 not in accounts
 
 
 async def test_scenario_3_duplicate_halts(engine: Any) -> None:
@@ -212,5 +215,10 @@ async def test_audit_bundle_is_encrypted_and_readable(engine: Any) -> None:
 
 async def test_migrations_applied(engine: Any) -> None:
     applied = engine.store_ref.applied_migrations()
-    assert applied == ["001_init.sql", "002_ledger_projections.sql", "003_postgres_compat.sql"]
+    assert applied == [
+        "001_init.sql",
+        "002_ledger_projections.sql",
+        "003_postgres_compat.sql",
+        "004_session_tokens.sql",
+    ]
     assert engine.store_ref.health_check()

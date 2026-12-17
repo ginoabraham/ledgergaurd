@@ -5,7 +5,13 @@ from __future__ import annotations
 import hashlib
 from typing import Any
 
-from ledgerguard.domain.models import InvoiceDocument, JournalLine, LedgerLeg
+from ledgerguard.domain.models import (
+    ACCOUNT_AP_CONTROL,
+    ACCOUNT_INPUT_TAX,
+    InvoiceDocument,
+    JournalLine,
+    LedgerLeg,
+)
 
 
 def fingerprint_lines(invoice: InvoiceDocument) -> str:
@@ -49,6 +55,70 @@ def legs_from_lines(lines: list[JournalLine]) -> list[LedgerLeg]:
         if int(credits[j][1]) == 0:
             j += 1
     return legs
+
+
+def purchase_tax_leg(amount_cents: int, leg_idx: int) -> LedgerLeg:
+    """Debit recoverable input tax. Account 2150 is reserved for tax collected on sales."""
+    return LedgerLeg(
+        leg_idx=leg_idx,
+        debit_account=ACCOUNT_INPUT_TAX,
+        credit_account=ACCOUNT_AP_CONTROL,
+        amount_cents=amount_cents,
+        memo="Input tax recoverable",
+    )
+
+
+def resolve_reviewed_lines(proposed: list[JournalLine], edits: list[dict[str, Any]]) -> list[JournalLine]:
+    """Apply reviewer-edited per-line amounts.
+
+    Accounts and debit/credit sides stay as proposed. A line set to zero is dropped. The result must
+    balance, and no line or the total may exceed the proposed entry. The caller re-runs the verifier.
+    """
+    if len(edits) != len(proposed):
+        raise ValueError("edited entry must include every proposed line")
+    resolved: list[JournalLine] = []
+    for src, raw in zip(proposed, edits, strict=True):
+        account = raw.get("account_code")
+        if isinstance(account, bool) or not isinstance(account, int) or account != src.account_code:
+            raise ValueError(f"edited line cannot change account {src.account_code}")
+        debit = _edited_cents(raw.get("debit_cents", 0), f"debit on {src.account_code}")
+        credit = _edited_cents(raw.get("credit_cents", 0), f"credit on {src.account_code}")
+        if debit and credit:
+            raise ValueError(f"account {src.account_code} must stay one-sided")
+        if debit == 0 and credit == 0:
+            continue
+        if src.debit_cents:
+            if credit or debit > src.debit_cents:
+                raise ValueError(f"account {src.account_code} must stay a debit no greater than proposed")
+            amount_debit, amount_credit = debit, 0
+        else:
+            if debit or credit > src.credit_cents:
+                raise ValueError(f"account {src.account_code} must stay a credit no greater than proposed")
+            amount_debit, amount_credit = 0, credit
+        resolved.append(
+            JournalLine(
+                account_code=src.account_code,
+                debit_cents=amount_debit,
+                credit_cents=amount_credit,
+                memo=src.memo,
+            )
+        )
+    if not resolved:
+        raise ValueError("edited entry is empty")
+    debits = sum(line.debit_cents for line in resolved)
+    credits = sum(line.credit_cents for line in resolved)
+    if debits != credits or debits <= 0:
+        raise ValueError(f"edited entry must balance (debits={debits} credits={credits})")
+    proposed_total = sum(line.debit_cents for line in proposed)
+    if debits > proposed_total:
+        raise ValueError("edited amount cannot exceed the proposed amount")
+    return resolved
+
+
+def _edited_cents(value: object, label: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(f"{label} must be a non-negative integer number of cents")
+    return value
 
 
 def scale_lines(lines: list[JournalLine], approved_cents: int) -> list[JournalLine]:

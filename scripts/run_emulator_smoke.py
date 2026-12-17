@@ -92,7 +92,11 @@ async def main() -> int:
     drafts = store.drafts_for_run(r["run"].get("run_id", ""))
     lines = json.loads(drafts[0]["draft_json"])["lines"] if drafts else []
     accounts = {(line["account_code"], "D" if line["debit_cents"] else "C") for line in lines}
-    check.expect({(6120, "D"), (2150, "D"), (2000, "C")} <= accounts, "AJE debits 6120/2150 and credits 2000")
+    check.expect(
+        {(6120, "D"), (1350, "D"), (2000, "C")} <= accounts,
+        "AJE debits 6120/1350 and credits 2000; 2150 is not a purchase-tax debit",
+    )
+    check.expect(all(line["account_code"] != 2150 for line in lines), "purchase tax is not posted to 2150")
     check.expect(bool(drafts) and drafts[0]["verified"] == 1, "verifier approved the draft")
     aje = store.get_posting("INV-2026-5101", "AJE")
     check.expect(
@@ -127,6 +131,10 @@ async def main() -> int:
     if pending:
         held = await adapters.ledger.lookup_transfer(int(pending[0]))
         check.expect(held is not None and held.pending and held.amount_cents == 460_000, "pending hold is $4,600.00")
+        check.expect(
+            held is not None and held.timeout_seconds == 86_400,
+            "pending hold expires on the 24h approval SLA",
+        )
     balances_before = await adapters.ledger.account_balances()
     check.expect(balances_before[6200]["debits_pending"] >= 460_000, "hold visible as pending debit on 6200")
     run_id = r["run"].get("run_id", "")

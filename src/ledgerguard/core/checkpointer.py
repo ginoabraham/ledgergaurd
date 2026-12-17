@@ -433,6 +433,17 @@ class RuntimeStore:
         row = self.query_one("SELECT value FROM control_state WHERE key = ?", (key,))
         return str(row["value"]) if row else None
 
+    # -- session tokens -----------------------------------------------------------------
+    def record_session_jti(self, *, jti: str, run_id: str, subject: str, expires_at: int) -> None:
+        self.execute(
+            """INSERT INTO session_tokens(jti, run_id, subject, issued_at, expires_at, revoked)
+               VALUES (?, ?, ?, ?, ?, 0)""",
+            (jti, run_id, subject, utcnow_iso(), expires_at),
+        )
+
+    def get_session_jti(self, jti: str) -> dict[str, Any] | None:
+        return self.query_one("SELECT * FROM session_tokens WHERE jti = ?", (jti,))
+
     # -- trace --------------------------------------------------------------------------
     def trace_for_run(self, run_id: str) -> dict[str, Any]:
         run = self.get_run(run_id)

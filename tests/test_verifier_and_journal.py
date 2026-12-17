@@ -35,7 +35,7 @@ def test_verifier_accepts_balanced_entry(tmp_path: Path) -> None:
     erp.load_seed(ERP_SEED)
     lines = [
         JournalLine(account_code=6120, debit_cents=10_000, credit_cents=0, memo="freight"),
-        JournalLine(account_code=2150, debit_cents=4_250, credit_cents=0, memo="tax"),
+        JournalLine(account_code=1350, debit_cents=4_250, credit_cents=0, memo="input tax"),
         JournalLine(account_code=2000, debit_cents=0, credit_cents=14_250, memo="ap"),
     ]
     result = EntryVerifier(erp).verify(_draft(lines), _invoice(), expected_amount_cents=14_250)
@@ -44,7 +44,7 @@ def test_verifier_accepts_balanced_entry(tmp_path: Path) -> None:
     assert sum(leg.amount_cents for leg in legs) == 14_250
     assert [(leg.debit_account, leg.credit_account, leg.amount_cents) for leg in legs] == [
         (6120, 2000, 10_000),
-        (2150, 2000, 4_250),
+        (1350, 2000, 4_250),
     ]
     erp.close()
 
@@ -89,7 +89,7 @@ def test_scale_lines_preserves_balance() -> None:
     assert sum(line.debit_cents for line in scaled) == sum(line.credit_cents for line in scaled) == 230_000
     odd = [
         JournalLine(account_code=6120, debit_cents=333, credit_cents=0),
-        JournalLine(account_code=2150, debit_cents=667, credit_cents=0),
+        JournalLine(account_code=1350, debit_cents=667, credit_cents=0),
         JournalLine(account_code=2000, debit_cents=0, credit_cents=1_000),
     ]
     scaled_odd = scale_lines(odd, 501)

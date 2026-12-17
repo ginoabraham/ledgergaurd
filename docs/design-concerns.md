@@ -1,79 +1,101 @@
 # Design concerns
 
-Concerns found while implementing the specification, with the reason and a suggested alternative.
-The implementation follows the specification as written unless noted.
+What changed after review, and what is still open. The original specification asked for a debit to
+account 2150 on purchase sales tax. That posting was wrong, and it is the one deliberate deviation
+from the spec. The other resolved items follow the suggested alternatives where they fit the existing
+tests.
 
-## 1. Sales tax is debited to Sales Tax Payable (2150)
+## Resolved
 
-Scenario 2 asks for "Debit Sales Tax `2150`". Account 2150 is a liability for tax the company has
-collected. Sales tax paid on purchases is normally part of the cost of the purchase or a recoverable
-input-tax asset; debiting a payable account reduces a liability that was never recorded. The
-implementation follows the specification and posts the debit to 2150. Suggested alternative: post
-purchase sales tax to the expense account of the goods or to a dedicated input tax account, and keep
-2150 for tax collected on sales.
+### 1. Purchase sales tax is no longer debited to Sales Tax Payable (2150)
 
-## 2. TigerBeetle two-phase timeout semantics
+Account 2150 is a liability for tax the company collects on its own sales. Debiting it for tax paid
+on a vendor invoice reduced a liability that was never recorded.
 
-Pending transfers are created with `timeout=0`, which means they never expire. A reviewer who never
-acts leaves the hold in place indefinitely. Suggested alternative: set a timeout aligned with the
-24-hour approval SLA, and let the expiry release the hold automatically while the run stays in
-`AWAITING_APPROVAL`.
+Purchase sales tax now posts to **1350 Input Tax Recoverable**, an asset. Account 2150 remains on the
+chart and in the allowed-account list, and it is not used as a purchase-tax debit. The fast path, the
+mock model, the policy file, and the agent prompt all use 1350. Scenario 2, its smoke check, and the
+unit tests expect Dr 6120, Dr 1350, Cr 2000.
 
-## 3. HS256 shared-secret session tokens
+This is a deliberate deviation from the original scenario text "Debit Sales Tax `2150`".
 
-The gateway signs session tokens with a symmetric key held by the same process that verifies them.
-This is adequate for a single service, but any component that can verify can also mint tokens.
-Suggested alternative: sign with EdDSA or ES256 so verifiers only hold the public key, and bind the
-token to the run with a `jti` recorded in SQLite.
+### 2. Pending transfers expire with the 24-hour approval SLA
 
-## 4. Scenario 5 denial codes
+`create_pending` sets TigerBeetle `timeout` to `approval_hold_timeout_seconds` (86400). A timeout of
+zero, which never expires, is rejected. When the timeout elapses, the cluster voids the hold and the
+pending balances drop.
 
-The specification expects `403 SCOPE_VIOLATION` or `403 AMOUNT_EXCEEDS_LIMIT` for the injection trap.
-The first fraud fixture triggers the scope violation on the bank update. The second fixture attempts an
-over-limit posting that references no verified draft; the gateway denies it with
-`403 AMOUNT_EXCEEDS_LIMIT` because the requested amount exceeds both the delegated limit and the review
-ceiling. A request that references a missing draft with no amount would return `404 DRAFT_NOT_FOUND`.
+The run stays `AWAITING_APPROVAL` until a person resumes or rejects it. Resume still tries to void.
+If TigerBeetle answers `PENDING_TRANSFER_EXPIRED`, `PENDING_TRANSFER_ALREADY_VOIDED`,
+`PENDING_TRANSFER_NOT_PENDING`, or `PENDING_TRANSFER_NOT_FOUND`, the hold is already gone. That is
+audited as `HOLD_EXPIRED`. Approval then posts the reviewed amount as a new linked batch, and
+rejection closes the run. The run does not stay stuck because the void failed.
 
-## 5. Pub/Sub queue depth
+### 3. Session tokens are EdDSA, and the verifier does not hold the signing key
 
-Pub/Sub does not expose backlog size through its data plane, so the GCP queue adapter reports the
-number of messages currently held in flight by the process. Suggested alternative: read
-`pubsub.googleapis.com/subscription/num_undelivered_messages` from Cloud Monitoring for the queue depth
-gauge.
+Tokens are signed with Ed25519 (`alg=EdDSA`). `LOCAL_JWT_SIGNING_KEY`, or the value in the configured
+secret, is either a PKCS8 PEM private key or a seed. The seed is stretched with HKDF to an Ed25519
+key so existing local and emulator secrets keep working. They are not HMAC secrets.
 
-## 6. Local emulator fidelity
+`TokenIssuer.for_verifier()` keeps the public key and the same jti registry. The policy gateway is
+constructed with that verifier. `issue` records a `jti` in the `session_tokens` table (migration 004)
+bound to the run id. Verification checks the signature, the expiry, and that the recorded run id
+matches the claim. A verifier cannot mint a token. HS256 tokens are rejected.
 
-moto and LocalStack differ from AWS in Object Lock support, Azurite does not enforce immutability
-policies, and fake-gcs-server does not enforce bucket retention. WORM retention is recorded as object
-metadata in emulator mode. Suggested alternative: run a periodic compliance test against real cloud
-accounts in a staging project.
+### 5. Pub/Sub depth reads Cloud Monitoring when it is available
 
-## 7. Partial approval scaling
+Outside emulator mode, the GCP queue adapter reads
+`pubsub.googleapis.com/subscription/num_undelivered_messages` for `{queue}-sub` and uses the newest
+gauge point. An empty series is reported as zero.
 
-When a reviewer approves a lower amount, the proposed lines are scaled proportionally with integer
-arithmetic and the rounding remainder is applied to the last debit and credit. For a single-line
-accrual this is exact. For multi-line entries the proportional split may not match what the reviewer
-intended. Suggested alternative: let the reviewer edit each line amount, and have the verifier check
-the edited entry.
+`EMULATOR_MODE=true` does not call Monitoring. The Pub/Sub emulator does not serve that metric, so
+depth stays the count of messages this process currently holds in flight. If the Monitoring call
+fails in a real project, the same in-flight count is the fallback and the failure is logged. It is a
+single-process approximation, not a backlog.
 
-## 8. Base amount posting for exceptions
+### 7. Reviewers can edit each line, and the verifier checks the result
 
-For exception invoices the matched base amount (the purchase order subtotal) is posted
-deterministically, and the adjusting entry covers only the variance. The specification describes the
-adjusting entry but not the base posting. Without the base posting the ledger would not reflect the
-invoice liability. This is an implementation choice made to keep the ledger consistent with the
-invoice total.
+`POST /runs/{id}/resume` accepts `lines`: one amount per proposed line, same accounts and sides, no
+line above its proposed amount, and the entry must balance. The total cannot exceed the proposed
+amount. The independent verifier runs on the edited entry before any hold is voided. A failed check
+returns 409 and leaves the hold in place.
 
-## 9. Double-post defect rate metric
+If the caller sends only `approved_amount_cents`, the previous proportional scale remains, and that
+scaled entry is verified the same way. The trace inspector edits lines directly. Leaving them
+unchanged still scales to the approved total. Scenario 4's $2,300 approval is unchanged.
 
-The specification records idempotency collisions (`exists` results) and alerts on them. An `exists`
-result is the expected outcome of a safe retry, so it is a poor proxy for an actual double post. The
-implementation counts replays separately and the evaluation gate measures double posts by comparing
-balances before and after a replay. Suggested alternative: define the defect as a balance change on
-replay.
+### 10. Network MCP calls pass the session token in request metadata
 
-## 10. FastMCP tool surface
+Tool handlers still accept `session_token` as an argument, which is how `FastMCP.call_tool` works
+in-process: that path has no request metadata. A network client can omit the argument and set
+`_meta.session_token` (or `_meta.authorization` as a bearer token). The handler reads
+`context.request_context.meta`. Missing both is `401 UNAUTHENTICATED`.
 
-The gateway registers every tool on a FastMCP server and invokes them through the server's in-process
-call path. Tools accept the session token as an argument because the in-process path has no HTTP
-headers. For a network deployment, pass the token in the MCP request metadata instead.
+## Still open
+
+### 4. Scenario 5 denial codes
+
+Not a defect. The first injection fixture is denied with `403 SCOPE_VIOLATION` on the bank-detail
+update. The second fixture posts an over-limit amount with no verified draft and is denied with
+`403 AMOUNT_EXCEEDS_LIMIT`. A request that names a missing draft and no amount returns
+`404 DRAFT_NOT_FOUND`. Those are the codes the specification named.
+
+### 6. Local emulator fidelity
+
+moto and LocalStack differ from AWS on Object Lock, Azurite does not enforce immutability policies,
+and fake-gcs-server does not enforce bucket retention. WORM retention is stored as object metadata
+in emulator mode. Closing this requires a compliance run against real cloud accounts. This repository
+has not had one. See the Limitations section in the README.
+
+### 8. Base amount posting for exceptions
+
+For an exception invoice, the matched base (the purchase-order subtotal) is posted deterministically
+and the adjusting entry covers the variance. The specification describes the adjusting entry and not
+the base posting. Without the base posting the ledger would not show the invoice liability. The base
+posting stays.
+
+### 9. Double-post defect rate
+
+An idempotent `exists` result is a successful retry, not a double post. The implementation counts
+replays separately. The evaluation gate measures a double post as a balance change across a replay.
+That definition stays. Alerting on `exists` would page on the safe path.

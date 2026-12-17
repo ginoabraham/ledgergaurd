@@ -8,23 +8,33 @@ import uuid
 from typing import Any
 
 from ledgerguard.adapters.factory import AdapterBundle
+from ledgerguard.adapters.ledger_tb import hold_already_released
 from ledgerguard.config import Settings, get_settings
 from ledgerguard.core.checkpointer import RuntimeStore, derive_audit_key, export_audit_bundle, micros_to_usd_string
 from ledgerguard.core.circuit_breaker import CircuitBreaker, ResilientLLM
 from ledgerguard.core.erp import ERPStore
-from ledgerguard.core.journal import fingerprint_lines, legs_from_lines, scale_lines
-from ledgerguard.core.mcp_gateway import PolicyGateway, TokenIssuer
+from ledgerguard.core.journal import (
+    fingerprint_lines,
+    legs_from_lines,
+    purchase_tax_leg,
+    resolve_reviewed_lines,
+    scale_lines,
+)
+from ledgerguard.core.mcp_gateway import PolicyGateway
 from ledgerguard.core.policy_registry import PolicyMatrix, VersionedAsset
 from ledgerguard.core.router import ThreeWayMatchRouter
+from ledgerguard.core.sessions import TokenIssuer
 from ledgerguard.domain.exceptions import BudgetExceededError, CircuitOpenError, LedgerError, LLMTransientError
 from ledgerguard.domain.models import (
     ACCOUNT_AP_CONTROL,
+    ACCOUNT_FREIGHT,
     AdjustingEntryDraft,
     ExecutionPath,
     InvoiceDocument,
     JournalLine,
     LedgerLeg,
     RunStatus,
+    VerifierResult,
     deterministic_transfer_id,
 )
 from ledgerguard.telemetry import (
@@ -73,9 +83,14 @@ class ReconciliationEngine:
         self.policy = policy
         self.router = ThreeWayMatchRouter(erp, store, self.settings)
         self.signing_key = self.settings.local_jwt_signing_key
-        self.issuer = TokenIssuer(self.signing_key, self.settings)
+        self.issuer = TokenIssuer(self.signing_key, self.settings, registry=self.store)
         self.gateway = PolicyGateway(
-            store=store, erp=erp, ledger=adapters.ledger, issuer=self.issuer, policy=policy, settings=self.settings
+            store=store,
+            erp=erp,
+            ledger=adapters.ledger,
+            issuer=self.issuer.for_verifier(),
+            policy=policy,
+            settings=self.settings,
         )
         self.llm = ResilientLLM(adapters.llm, breaker or CircuitBreaker())
         self.audit_key: bytes | None = None
@@ -85,8 +100,8 @@ class ReconciliationEngine:
             self.signing_key = await self.adapters.secrets.get_secret(self.settings.jwt_signing_key_secret)
         except Exception:  # noqa: BLE001 - local default keeps emulator runs working
             self.signing_key = self.settings.local_jwt_signing_key
-        self.issuer = TokenIssuer(self.signing_key, self.settings)
-        self.gateway.issuer = self.issuer
+        self.issuer = TokenIssuer(self.signing_key, self.settings, registry=self.store)
+        self.gateway.issuer = self.issuer.for_verifier()
         try:
             secret = await self.adapters.secrets.get_secret(self.settings.audit_encryption_key_secret)
         except Exception:  # noqa: BLE001
@@ -229,22 +244,15 @@ class ReconciliationEngine:
             legs.append(
                 LedgerLeg(
                     leg_idx=len(legs),
-                    debit_account=6120,
+                    debit_account=ACCOUNT_FREIGHT,
                     credit_account=ACCOUNT_AP_CONTROL,
                     amount_cents=invoice.freight_cents,
                     memo="Freight",
                 )
             )
         if invoice.tax_cents:
-            legs.append(
-                LedgerLeg(
-                    leg_idx=len(legs),
-                    debit_account=2150,
-                    credit_account=ACCOUNT_AP_CONTROL,
-                    amount_cents=invoice.tax_cents,
-                    memo="Sales tax",
-                )
-            )
+            # Purchase sales tax is recoverable input tax, not a debit to Sales Tax Payable (2150).
+            legs.append(purchase_tax_leg(invoice.tax_cents, len(legs)))
         transfer_ids: list[str] = []
         status = RunStatus.POSTED
         if self.settings.execution_mode == "shadow":
@@ -476,8 +484,66 @@ class ReconciliationEngine:
         return result
 
     # -- human takeover -----------------------------------------------------------------
+    def _invoice_from_checkpoints(self, run_id: str) -> InvoiceDocument | None:
+        for row in self.store.list_checkpoints(run_id):
+            if row["node_name"] != "ingest":
+                continue
+            raw = json.loads(row["state_json"]).get("invoice")
+            if isinstance(raw, dict):
+                return InvoiceDocument(**raw)
+        return None
+
+    def _reverify_lines(
+        self, draft: AdjustingEntryDraft, lines: list[JournalLine], invoice: InvoiceDocument | None
+    ) -> VerifierResult:
+        if invoice is None:
+            raise ValueError("cannot re-verify an approval without the source invoice")
+        verdict = self.gateway.verifier.verify(draft.model_copy(update={"lines": lines}), invoice)
+        self.store.audit(
+            run_id=draft.run_id,
+            event_type="VERIFIER",
+            actor="verifier",
+            decision="PASS" if verdict.passed else "FAIL",
+            payload={"phase": "human_review", **verdict.model_dump()},
+        )
+        if not verdict.passed:
+            raise ValueError("verifier rejected the reviewed entry: " + ", ".join(verdict.failures))
+        return verdict
+
+    async def _release_holds(self, run_id: str, invoice_id: str, pending_ids: list[int]) -> tuple[list[str], bool]:
+        """Void open holds. A hold the cluster already expired is released, not an error.
+
+        The run stays `AWAITING_APPROVAL` until this decision is recorded. Expiry only drops the ledger hold.
+        """
+        void_ids: list[str] = []
+        released = False
+        for idx, pending in enumerate(pending_ids):
+            void_id = deterministic_transfer_id(run_id, invoice_id, idx, "void")
+            try:
+                await self.adapters.ledger.void_pending(pending, void_id)
+            except LedgerError as exc:
+                if not hold_already_released(exc):
+                    raise
+                released = True
+                self.store.audit(
+                    run_id=run_id,
+                    event_type="HOLD_EXPIRED",
+                    actor="ledger",
+                    decision="RELEASED",
+                    payload={"pending_transfer_id": str(pending), "error": str(exc)},
+                )
+                continue
+            void_ids.append(str(void_id))
+        return void_ids, released
+
     async def resume_run(
-        self, run_id: str, *, approved_amount_cents: int | None, reviewer: str, decision: str = "approve"
+        self,
+        run_id: str,
+        *,
+        approved_amount_cents: int | None,
+        reviewer: str,
+        decision: str = "approve",
+        lines: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         run = self.store.get_run(run_id)
         if run is None:
@@ -493,16 +559,18 @@ class ReconciliationEngine:
                     [int(p) for p in json.loads(checkpoint["pending_tb_transfer_ids_json"])] if checkpoint else []
                 )
                 invoice_id = run["invoice_id"]
-                override = {"reviewer": reviewer, "decision": decision, "approved_amount_cents": approved_amount_cents}
+                override: dict[str, Any] = {
+                    "reviewer": reviewer,
+                    "decision": decision,
+                    "approved_amount_cents": approved_amount_cents,
+                }
+                if lines is not None:
+                    override["lines"] = lines
                 step = self.store.next_step(run_id)
                 if decision == "reject":
-                    void_ids: list[str] = []
-                    for idx, pending in enumerate(pending_ids):
-                        void_id = deterministic_transfer_id(run_id, invoice_id, idx, "void")
-                        await self.adapters.ledger.void_pending(pending, void_id)
-                        void_ids.append(str(void_id))
+                    void_ids, released = await self._release_holds(run_id, invoice_id, pending_ids)
                     if pending_ids:
-                        self.store.update_posting_status(run_id, invoice_id, "AJE", "VOIDED")
+                        self.store.update_posting_status(run_id, invoice_id, "AJE", "VOIDED" if void_ids else "EXPIRED")
                     self.store.save_checkpoint(
                         run_id=run_id, step_num=step, node_name="human_reject", state=state, human_override=override
                     )
@@ -511,13 +579,18 @@ class ReconciliationEngine:
                         event_type="HUMAN_DECISION",
                         actor=reviewer,
                         decision="REJECT",
-                        payload={**override, "void_transfer_ids": void_ids},
+                        payload={**override, "void_transfer_ids": void_ids, "hold_released": released},
                     )
                     return self._finish(
                         run_id,
                         RunStatus.REJECTED,
                         ExecutionPath.HUMAN_REVIEW,
-                        {"outcome": "REJECTED", "void_transfer_ids": void_ids, **override},
+                        {
+                            "outcome": "REJECTED",
+                            "void_transfer_ids": void_ids,
+                            "hold_released": released,
+                            **override,
+                        },
                     )
 
                 if not pending_ids:
@@ -537,21 +610,27 @@ class ReconciliationEngine:
                     )
 
                 proposed = int(state.get("amount_cents", 0))
-                approved = proposed if approved_amount_cents is None else approved_amount_cents
-                if approved <= 0 or approved > proposed:
-                    raise ValueError("approved amount must be positive and no greater than the proposed amount")
+                draft_row = self.store.get_draft(str(state.get("draft_id", "")))
+                draft = AdjustingEntryDraft(**json.loads(draft_row["draft_json"])) if draft_row is not None else None
                 legs = [LedgerLeg(**leg) for leg in state.get("legs", [])]
-                if approved != proposed:
-                    draft_row = self.store.get_draft(str(state.get("draft_id", "")))
-                    if draft_row is not None:
-                        draft = AdjustingEntryDraft(**json.loads(draft_row["draft_json"]))
-                        scaled: list[JournalLine] = scale_lines(draft.lines, approved)
+                if lines is not None:
+                    if draft is None:
+                        raise ValueError("edited lines require the proposed draft")
+                    edited = resolve_reviewed_lines(draft.lines, lines)
+                    approved = sum(line.debit_cents for line in edited)
+                    if approved_amount_cents is not None and approved_amount_cents != approved:
+                        raise ValueError("approved_amount_cents does not match the edited lines")
+                    self._reverify_lines(draft, edited, self._invoice_from_checkpoints(run_id))
+                    legs = legs_from_lines(edited)
+                else:
+                    approved = proposed if approved_amount_cents is None else approved_amount_cents
+                    if approved <= 0 or approved > proposed:
+                        raise ValueError("approved amount must be positive and no greater than the proposed amount")
+                    if approved != proposed and draft is not None:
+                        scaled = scale_lines(draft.lines, approved)
+                        self._reverify_lines(draft, scaled, self._invoice_from_checkpoints(run_id))
                         legs = legs_from_lines(scaled)
-                void_ids = []
-                for idx, pending in enumerate(pending_ids):
-                    void_id = deterministic_transfer_id(run_id, invoice_id, idx, "void")
-                    await self.adapters.ledger.void_pending(pending, void_id)
-                    void_ids.append(str(void_id))
+                void_ids, released = await self._release_holds(run_id, invoice_id, pending_ids)
                 ids = [
                     deterministic_transfer_id(run_id, invoice_id, leg.leg_idx, f"approved:{approved}") for leg in legs
                 ]
@@ -571,9 +650,11 @@ class ReconciliationEngine:
                     "approved_amount_cents": approved,
                     "proposed_amount_cents": proposed,
                     "void_transfer_ids": void_ids,
+                    "hold_released": released,
                     "transfer_ids": transfer_ids,
                     "legs": [leg.model_dump() for leg in legs],
                     "reviewer": reviewer,
+                    "line_edits": lines is not None,
                 }
                 self.store.save_checkpoint(
                     run_id=run_id,

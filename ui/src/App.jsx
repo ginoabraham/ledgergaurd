@@ -79,29 +79,83 @@ function Legs({ legs }) {
   );
 }
 
+function lineDollars(line) {
+  const cents = line.debit_cents || line.credit_cents || 0;
+  return (cents / 100).toFixed(2);
+}
+
 function ApprovalPanel({ trace, onDone, notice, setNotice }) {
   const run = trace.run;
   const proposed = trace.run.outcome?.amount_cents ?? 0;
+  const draftLines = trace.drafts?.[0]?.draft?.lines ?? [];
   const [amount, setAmount] = useState(proposed ? (proposed / 100).toFixed(2) : "");
+  const [lineAmounts, setLineAmounts] = useState(() => draftLines.map(lineDollars));
+  const [customLines, setCustomLines] = useState(false);
   const [reviewer, setReviewer] = useState("controller@example.com");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     setAmount(proposed ? (proposed / 100).toFixed(2) : "");
+    setLineAmounts(draftLines.map(lineDollars));
+    setCustomLines(false);
   }, [run.run_id, proposed]);
 
+  const editLine = (idx, value) => {
+    const next = lineAmounts.slice();
+    next[idx] = value;
+    setLineAmounts(next);
+    setCustomLines(true);
+    const sum = draftLines.reduce((total, line, index) => {
+      if (!line.debit_cents) return total;
+      const parsed = String(next[index]).trim() === "" ? 0 : parseDollars(next[index]);
+      return total + (parsed || 0);
+    }, 0);
+    setAmount((sum / 100).toFixed(2));
+  };
+
+  const editTotal = (value) => {
+    setAmount(value);
+    setCustomLines(false);
+    setLineAmounts(draftLines.map(lineDollars));
+  };
+
   const submit = async (decision) => {
-    const cents = decision === "approve" ? parseDollars(amount) : null;
-    if (decision === "approve" && cents === null) {
-      setNotice("Enter the approved amount in dollars, for example 2300.00");
-      return;
+    const body = { reviewer, decision };
+    if (decision === "approve") {
+      if (customLines && draftLines.length > 0) {
+        const lines = [];
+        for (let idx = 0; idx < draftLines.length; idx += 1) {
+          const line = draftLines[idx];
+          const raw = String(lineAmounts[idx] ?? "").trim();
+          const cents = raw === "" ? 0 : parseDollars(raw);
+          if (cents === null) {
+            setNotice("Each line amount must be dollars with at most two decimal places.");
+            return;
+          }
+          lines.push({
+            account_code: line.account_code,
+            debit_cents: line.debit_cents ? cents : 0,
+            credit_cents: line.credit_cents ? cents : 0,
+            memo: line.memo || "",
+          });
+        }
+        body.lines = lines;
+        body.approved_amount_cents = lines.reduce((total, line) => total + line.debit_cents, 0);
+      } else {
+        const cents = parseDollars(amount);
+        if (cents === null) {
+          setNotice("Enter the approved amount in dollars, for example 2300.00");
+          return;
+        }
+        body.approved_amount_cents = cents;
+      }
     }
     setBusy(true);
     try {
       const result = await fetchJson(`/runs/${run.run_id}/resume`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ approved_amount_cents: cents, reviewer, decision }),
+        body: JSON.stringify(body),
       });
       setNotice(`Run is now ${result.status}.`);
       onDone();
@@ -114,6 +168,7 @@ function ApprovalPanel({ trace, onDone, notice, setNotice }) {
 
   if (run.status !== "AWAITING_APPROVAL") return null;
   const pending = trace.run.outcome?.pending ?? [];
+  const holdSeconds = trace.run.outcome?.hold_timeout_seconds;
   return (
     <section className="approval">
       <h3>Human takeover</h3>
@@ -121,12 +176,54 @@ function ApprovalPanel({ trace, onDone, notice, setNotice }) {
         Proposed amount {formatCents(proposed)} held in {pending.length} TigerBeetle pending transfer(s):{" "}
         <code>{pending.join(", ") || "none"}</code>
       </p>
+      {holdSeconds ? (
+        <p className="reason">
+          The hold expires after {holdSeconds} seconds and the funds release. This run stays awaiting a decision
+          until you resume or reject it.
+        </p>
+      ) : null}
       <p className="reason">Reason: {trace.run.outcome?.reason}</p>
       <Legs legs={trace.run.outcome?.legs} />
+      {draftLines.length > 0 && (
+        <table className="legs line-editor">
+          <thead>
+            <tr>
+              <th>Account</th>
+              <th>Side</th>
+              <th>Amount (USD)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {draftLines.map((line, idx) => (
+              <tr key={`${line.account_code}-${idx}`}>
+                <td>{line.account_code}</td>
+                <td>{line.debit_cents ? "Debit" : "Credit"}</td>
+                <td>
+                  <input
+                    aria-label={`Amount for account ${line.account_code}`}
+                    value={lineAmounts[idx] ?? ""}
+                    onChange={(e) => editLine(idx, e.target.value)}
+                    inputMode="decimal"
+                  />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <p className="reason">
+        Leave the lines unchanged to scale every line to the approved total. Edit a line to set that amount yourself;
+        the verifier checks the edited entry before the hold is released.
+      </p>
+      {customLines && (
+        <button type="button" className="secondary" onClick={() => editTotal(proposed ? (proposed / 100).toFixed(2) : "")}>
+          Scale from the approved total instead
+        </button>
+      )}
       <div className="approval-form">
         <label>
           Approved amount (USD)
-          <input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" />
+          <input value={amount} onChange={(e) => editTotal(e.target.value)} inputMode="decimal" disabled={customLines} />
         </label>
         <label>
           Reviewer

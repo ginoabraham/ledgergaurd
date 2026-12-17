@@ -178,8 +178,16 @@ async def approvals() -> dict[str, Any]:
     return {"runs": [_run_view(r) for r in state.store.list_runs(status=RunStatus.AWAITING_APPROVAL)]}
 
 
+class ResumeLine(BaseModel):
+    account_code: int
+    debit_cents: int = 0
+    credit_cents: int = 0
+    memo: str = ""
+
+
 class ResumeRequest(BaseModel):
     approved_amount_cents: int | None = Field(default=None, ge=0)
+    lines: list[ResumeLine] | None = None
     reviewer: str = "reviewer"
     decision: str = "approve"
 
@@ -188,7 +196,11 @@ class ResumeRequest(BaseModel):
 async def resume(run_id: str, body: ResumeRequest) -> dict[str, Any]:
     try:
         result = await state.engine.resume_run(
-            run_id, approved_amount_cents=body.approved_amount_cents, reviewer=body.reviewer, decision=body.decision
+            run_id,
+            approved_amount_cents=body.approved_amount_cents,
+            reviewer=body.reviewer,
+            decision=body.decision,
+            lines=[line.model_dump() for line in body.lines] if body.lines is not None else None,
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="run not found") from exc

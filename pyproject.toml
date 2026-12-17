@@ -30,6 +30,7 @@ dependencies = [
     "azure-keyvault-secrets>=4.8",
     "google-cloud-storage>=2.16",
     "google-cloud-pubsub>=2.21",
+    "google-cloud-monitoring>=2.27",
     "google-cloud-secret-manager>=2.20",
     "anthropic>=0.30",
 ]

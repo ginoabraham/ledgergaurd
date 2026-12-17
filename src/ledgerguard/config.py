@@ -55,9 +55,10 @@ class Settings(BaseSettings):
     input_token_price_usd_micros_per_mtok: int = 3_000_000
     output_token_price_usd_micros_per_mtok: int = 15_000_000
 
-    # Security
+    # Security. local_jwt_signing_key is an Ed25519 seed or PKCS8 PEM, not an HMAC secret.
     jwt_ttl_seconds: int = 900
     local_jwt_signing_key: str = "ledgerguard-local-dev-signing-key-change-me"
+    approval_hold_timeout_seconds: int = 86_400
     local_audit_encryption_key: str = ""  # empty => derived deterministically for local/emulator runs
 
     # AWS
@@ -113,12 +114,20 @@ class Settings(BaseSettings):
         "human_review_limit_cents",
         "match_tolerance_cents",
         "max_run_cost_usd_micros",
+        "approval_hold_timeout_seconds",
         mode="after",
     )
     @classmethod
     def _ints_only(cls, value: int) -> int:
         if isinstance(value, bool) or not isinstance(value, int):
             raise ValueError("monetary configuration must be an integer")
+        return value
+
+    @field_validator("approval_hold_timeout_seconds", mode="after")
+    @classmethod
+    def _hold_timeout(cls, value: int) -> int:
+        if value <= 0 or value > 4_294_967_295:
+            raise ValueError("approval hold timeout must be between 1 and 4294967295 seconds")
         return value
 
     @property

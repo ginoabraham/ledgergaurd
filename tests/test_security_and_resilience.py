@@ -25,17 +25,41 @@ def test_redaction_masks_pii_and_secrets() -> None:
 
 
 def test_token_scopes_and_expiry() -> None:
+    import jwt
+
     issuer = TokenIssuer("unit-test-key")
     token = issuer.issue(run_id="run-1")
+    assert jwt.get_unverified_header(token)["alg"] == "EdDSA"
     claims = issuer.verify(token)
+    assert claims.jti
     assert claims.scopes == {"ledger:read", "policy:read", "ledger:draft", "ledger:write_limited"}
     assert "vendor:admin" not in claims.scopes
     assert claims.max_usd_limit_cents == 50_000
+    verifier = issuer.for_verifier()
+    assert verifier.can_issue is False
+    assert verifier.verify(token).jti == claims.jti
+    with pytest.raises(AuthenticationError):
+        verifier.issue(run_id="run-1")
     expired = issuer.issue(run_id="run-1", ttl_seconds=-1)
     with pytest.raises(AuthenticationError):
         issuer.verify(expired)
     with pytest.raises(AuthenticationError):
         TokenIssuer("other-key").verify(token)
+    hs256 = jwt.encode(
+        {
+            "sub": "ledgerguard-agent",
+            "role": "ap_agent",
+            "scopes": ["ledger:read"],
+            "max_usd_limit": 1,
+            "run_id": "run-1",
+            "jti": claims.jti,
+            "exp": int(time.time()) + 60,
+        },
+        "unit-test-key-is-long-enough-for-hs256",
+        algorithm="HS256",
+    )
+    with pytest.raises(AuthenticationError):
+        issuer.verify(hs256)
 
 
 def test_gateway_scope_check() -> None:

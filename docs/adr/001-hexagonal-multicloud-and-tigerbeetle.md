@@ -20,13 +20,16 @@ Azure, and GCP, and must be testable locally against emulators without cloud spe
   emulator endpoints when `EMULATOR_MODE=true`. An AST test in `evals/test_cloud_parity.py` enforces the
   boundary.
 - TigerBeetle is the system of record for money movement on every cloud. Multi-line journal entries are
-  submitted as `LINKED` transfer batches. Approvals use two-phase `PENDING` transfers that are later
-  voided and replaced by the approved amount. Transfer ids are deterministic 128-bit values derived from
-  `uuid5`, so retries after a timeout return `exists` and never double-post.
+  submitted as `LINKED` transfer batches. Approvals use two-phase `PENDING` transfers with a timeout of
+  86400 seconds, matching the 24-hour approval SLA. Expiry releases the hold. The run stays
+  `AWAITING_APPROVAL` until a reviewer acts; resume then posts or rejects, and an already-released hold
+  is not a failure. Transfer ids are deterministic 128-bit values derived from `uuid5`, so retries after
+  a timeout return `exists` and never double-post.
 - SQLite in WAL mode stores run state, checkpoints, drafts, and audit events. DuckDB holds ERP reference
   data used by the deterministic router.
 - The FastMCP policy gateway is the only path from the agent to the ledger. It validates a short-lived
-  HS256 session JWT on every call and enforces scopes and amount limits.
+  EdDSA session JWT on every call. The signer holds the Ed25519 private key; the gateway holds only the
+  public key and checks a `jti` recorded for that run. The token also carries scopes and amount limits.
 - Monetary values are integer cents end to end; costs are integer micro-dollars.
 
 ## Consequences
