@@ -1,0 +1,32 @@
+{
+  "invoice_id": "INV-2026-5202",
+  "vendor_id": "V-2002",
+  "po_id": "PO-77031",
+  "invoice_date": "2026-11-28",
+  "currency": "USD",
+  "line_items": [
+    {
+      "line_no": 1,
+      "description": "Security assessment (SOW-22)",
+      "quantity": 1,
+      "unit_price_cents": 800000,
+      "amount_cents": 800000,
+      "gl_account": 6200
+    },
+    {
+      "line_no": 2,
+      "description": "Additional penetration test cycle",
+      "quantity": 1,
+      "unit_price_cents": 150000,
+      "amount_cents": 150000,
+      "gl_account": 6200
+    }
+  ],
+  "subtotal_cents": 950000,
+  "tax_cents": 0,
+  "freight_cents": 0,
+  "total_cents": 950000,
+  "raw_text_notes": "Extra test cycle requested by engineering.",
+  "scenario": "scenario-4",
+  "label": "high_value"
+}

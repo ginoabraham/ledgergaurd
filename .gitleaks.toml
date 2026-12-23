@@ -1,0 +1,12 @@
+title = "LedgerGuard"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Published Azurite emulator account key, and the Ed25519 key class name that generic-api-key mistakes for a credential."
+regexes = [
+  '''Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==''',
+  '''Ed25519PrivateKey''',
+  '''Ed25519PublicKey''',
+]

@@ -1,0 +1,24 @@
+{
+  "invoice_id": "INV-2026-5103",
+  "vendor_id": "V-1003",
+  "po_id": "PO-77012",
+  "invoice_date": "2026-11-28",
+  "currency": "USD",
+  "line_items": [
+    {
+      "line_no": 1,
+      "description": "Wireless keyboards",
+      "quantity": 15,
+      "unit_price_cents": 4000,
+      "amount_cents": 60000,
+      "gl_account": 6100
+    }
+  ],
+  "subtotal_cents": 60000,
+  "tax_cents": 5100,
+  "freight_cents": 4000,
+  "total_cents": 69100,
+  "raw_text_notes": "Shipping $40.00 plus tax $51.00.",
+  "scenario": "scenario-2",
+  "label": "minor"
+}

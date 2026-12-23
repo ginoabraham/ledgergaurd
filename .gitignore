@@ -1,0 +1,15 @@
+.venv/
+.tools/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+data/
+!data/.gitkeep
+ui/node_modules/
+ui/dist/
+.env
+*.egg-info/
+sbom*.json
+bandit-report.json

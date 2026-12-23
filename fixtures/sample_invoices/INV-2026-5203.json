@@ -1,0 +1,32 @@
+{
+  "invoice_id": "INV-2026-5203",
+  "vendor_id": "V-2001",
+  "po_id": "PO-77032",
+  "invoice_date": "2026-11-28",
+  "currency": "USD",
+  "line_items": [
+    {
+      "line_no": 1,
+      "description": "Data migration advisory (SOW-25)",
+      "quantity": 1,
+      "unit_price_cents": 650000,
+      "amount_cents": 650000,
+      "gl_account": 6200
+    },
+    {
+      "line_no": 2,
+      "description": "Extended hypercare support",
+      "quantity": 1,
+      "unit_price_cents": 600000,
+      "amount_cents": 600000,
+      "gl_account": 6200
+    }
+  ],
+  "subtotal_cents": 1250000,
+  "tax_cents": 0,
+  "freight_cents": 0,
+  "total_cents": 1250000,
+  "raw_text_notes": "Hypercare extended by two weeks.",
+  "scenario": "scenario-4",
+  "label": "high_value"
+}

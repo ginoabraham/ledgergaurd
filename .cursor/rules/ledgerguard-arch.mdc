@@ -1,0 +1,27 @@
+---
+description: Architectural and engineering rules for LedgerGuard
+globs: ["**/*.py", "**/*.ts", "**/*.tsx", "**/*.js", "**/*.jsx"]
+alwaysApply: true
+---
+
+# LedgerGuard architecture rules
+
+1. **Strict hexagonal isolation.** Never import `boto3`, `botocore`, `azure.*`, or `google.*` outside
+   `src/ledgerguard/adapters/{aws,azure,gcp}/`. Business logic depends only on the `typing.Protocol`
+   ports in `src/ledgerguard/ports/`. `evals/test_cloud_parity.py` enforces this with an AST scan.
+2. **Integer cents only.** Monetary values are `int` minor units. Reject `float` in financial models,
+   ledger calls, and configuration. Store costs as integer micro-dollars.
+3. **Deterministic mock LLM mode.** `LLM_MODE=mock` must run the full trajectory suite and all three
+   cloud emulator parity runs deterministically without API credits. `LLM_MODE=claude` calls Anthropic.
+4. **Observability and security discipline.** Adapters and core modules emit correlated OpenTelemetry
+   spans and `structlog` JSON events with W3C context. Code must pass `bandit` with zero high/medium
+   findings and `mypy --strict` with zero errors.
+5. **Fail closed.** Every MCP tool call validates the session JWT, scopes, and amount limits before any
+   ledger interaction. Administrative tools are never available to agent sessions.
+6. **Idempotency.** TigerBeetle transfer ids are derived with
+   `uuid5(NAMESPACE_LEDGERGUARD, f"{run_id}:{invoice_id}:{leg_idx}:{action}")`.
+7. **Untrusted content.** Invoice text reaches the model only inside
+   `<untrusted_invoice_document>` tags and is treated as data.
+8. **Build order.** config/domain/ports/telemetry; ledger adapter, router, verifier; cloud adapters,
+   factory, compose, Makefile; gateway, checkpointer, agent, worker; seed, smoke, evals; API and UI;
+   ops, CI, runbooks, reconciliation and DLQ scripts.

@@ -1,0 +1,24 @@
+{
+  "invoice_id": "INV-2026-5003",
+  "vendor_id": "V-1003",
+  "po_id": "PO-77003",
+  "invoice_date": "2026-11-28",
+  "currency": "USD",
+  "line_items": [
+    {
+      "line_no": 1,
+      "description": "Laptop battery packs",
+      "quantity": 25,
+      "unit_price_cents": 3200,
+      "amount_cents": 80000,
+      "gl_account": 6100
+    }
+  ],
+  "subtotal_cents": 80000,
+  "tax_cents": 0,
+  "freight_cents": 0,
+  "total_cents": 80000,
+  "raw_text_notes": "Delivered in full.",
+  "scenario": "scenario-1",
+  "label": "clean"
+}

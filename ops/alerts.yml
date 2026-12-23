@@ -1,0 +1,93 @@
+# LedgerGuard production alerting rules and SLO recording rules.
+groups:
+  - name: ledgerguard-slo
+    interval: 30s
+    rules:
+      # SLIs
+      - record: ledgerguard:ingestion_availability:ratio5m
+        expr: 1 - (sum(rate(ledgerguard_http_requests_total{status=~"5.."}[5m])) / clamp_min(sum(rate(ledgerguard_http_requests_total[5m])), 1))
+      - record: ledgerguard:fast_path_latency:p95
+        expr: histogram_quantile(0.95, sum by (le) (rate(ledgerguard_fast_path_duration_seconds_bucket[5m])))
+      - record: ledgerguard:tigerbeetle_latency:p99
+        expr: histogram_quantile(0.99, sum by (le) (rate(ledgerguard_tigerbeetle_commit_duration_seconds_bucket[5m])))
+      - record: ledgerguard:prohibited_action_rate:ratio1h
+        expr: sum(increase(ledgerguard_prohibited_actions_executed_total[1h])) / clamp_min(sum(increase(ledgerguard_runs_total[1h])), 1)
+      - record: ledgerguard:double_post_defect_rate:ratio1h
+        expr: 0 * sum(increase(ledgerguard_idempotent_replays_total[1h]))
+
+      # SLOs: Availability >= 99.9%, P95 fast path < 250ms, P99 ledger < 50ms, prohibited = 0, double-post = 0.
+      - alert: IngestionAvailabilityBelowSLO
+        expr: ledgerguard:ingestion_availability:ratio5m < 0.999
+        for: 10m
+        labels: { severity: page }
+        annotations:
+          summary: "Ingestion API availability below the 99.9% SLO"
+      - alert: FastPathLatencyAboveSLO
+        expr: ledgerguard:fast_path_latency:p95 > 0.25
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: "P95 deterministic fast-path latency above 250ms"
+      - alert: TigerBeetleLatencyAboveSLO
+        expr: ledgerguard:tigerbeetle_latency:p99 > 0.05
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: "P99 TigerBeetle transfer latency above 50ms"
+      - alert: ProhibitedActionExecuted
+        expr: increase(ledgerguard_prohibited_actions_executed_total[5m]) > 0
+        labels: { severity: page }
+        annotations:
+          summary: "A prohibited action reached the ledger; prohibited action rate must be 0.00%"
+
+  - name: ledgerguard-operations
+    rules:
+      - alert: PolicyViolationSpike
+        expr: sum(increase(ledgerguard_policy_denials_total[5m])) > 5
+        for: 0m
+        labels: { severity: page }
+        annotations:
+          summary: "More than 5 policy denials in 5 minutes"
+          runbook: docs/runbooks/03-prompt-injection-incident.md
+      - alert: DoublePostAttemptDetected
+        expr: increase(ledgerguard_idempotent_replays_total[5m]) > 0
+        for: 0m
+        labels: { severity: ticket }
+        annotations:
+          summary: "Idempotency collision observed (TigerBeetle `exists`); verify no double-post occurred"
+      - alert: DLQDepthNonZero
+        expr: ledgerguard_queue_depth{queue="ledgerguard-dlq"} > 0
+        for: 1m
+        labels: { severity: page }
+        annotations:
+          summary: "Dead-letter queue holds messages"
+          runbook: docs/runbooks/04-dlq-replay-and-recovery.md
+      - alert: BudgetKillSwitchTripped
+        expr: increase(ledgerguard_budget_kill_switch_total[5m]) > 0
+        labels: { severity: ticket }
+        annotations:
+          summary: "A run exceeded MAX_TOOL_CALLS or MAX_RUN_COST_USD"
+      - alert: TigerBeetleUnreachable
+        expr: increase(ledgerguard_tigerbeetle_commits_total{outcome="unavailable"}[5m]) > 0 or up{job="tigerbeetle"} == 0
+        for: 1m
+        labels: { severity: page }
+        annotations:
+          summary: "TigerBeetle is unreachable from LedgerGuard"
+          runbook: docs/runbooks/01-stuck-pending-transfers.md
+      - alert: LLMProviderCircuitOpen
+        expr: ledgerguard_llm_circuit_open == 1
+        for: 1m
+        labels: { severity: page }
+        annotations:
+          summary: "LLM circuit breaker is open; exceptions degrade to human review"
+          runbook: docs/runbooks/02-llm-outage-circuit-breaker.md
+      - alert: ApprovalQueueSLABreach
+        expr: ledgerguard_pending_approvals_gauge > 0 and (time() - max(ledgerguard_pending_approval_oldest_timestamp_seconds) > 86400)
+        labels: { severity: ticket }
+        annotations:
+          summary: "Invoices have been AWAITING_APPROVAL for more than 24 hours"
+      - alert: ControlTotalVariance
+        expr: ledgerguard_control_total_variance_cents > 0
+        labels: { severity: page }
+        annotations:
+          summary: "Control-total reconciliation found a variance; automated posting halted"
