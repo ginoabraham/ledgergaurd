@@ -216,4 +216,4 @@ The generic AI security kit and skills live in a separate repository:
 https://github.com/ginoabraham/enterprise-ai-security-kit
 
 That kit credits this original LedgerGuard repository. LedgerGuard itself
-remains under the MIT License in `LICENSE`. The kit is **NOT FOR CLAUDE**.
+remains under the MIT License in `LICENSE`. The kit is also MIT-licensed.

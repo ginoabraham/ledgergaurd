@@ -10,9 +10,7 @@ Copyright (c) 2026 ginoabraham.
 The generic AI security kit and skills live in
 https://github.com/ginoabraham/enterprise-ai-security-kit.
 
-Original material in that repository is licensed **NOT FOR CLAUDE**.
-It may not be used with Anthropic Claude, Claude Code, the Anthropic
-API, or any Anthropic model, product, or service.
+Original material in that repository is licensed under the MIT License.
 
 The kit credits this LedgerGuard repository. Upstream software keeps
 its own license.
