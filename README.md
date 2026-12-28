@@ -210,11 +210,10 @@ All configuration comes from environment variables; see `.env.example`. Notable 
 - `CANARY_VENDOR_ALLOWLIST`: limits autonomous posting to listed vendors.
 - `MAX_TOOL_CALLS=12` and `MAX_RUN_COST_USD_MICROS=250000`: budget kill switch (`BUDGET_EXCEEDED`).
 
-## Companion: Enterprise AI Security Starter Kit
+## Enterprise AI Security Kit
 
-`enterprise-ai-security/` is a companion starter kit that generalizes LedgerGuard's
-fail-closed agent controls for other frameworks. It credits this original
-repository. LedgerGuard itself remains under the MIT License in `LICENSE`.
+The generic AI security kit and skills live in a separate repository:
+https://github.com/ginoabraham/enterprise-ai-security-kit
 
-The starter kit is **NOT FOR CLAUDE**. See `LICENSING.md` and
-`enterprise-ai-security/LICENSE`.
+That kit credits this original LedgerGuard repository. LedgerGuard itself
+remains under the MIT License in `LICENSE`. The kit is **NOT FOR CLAUDE**.
