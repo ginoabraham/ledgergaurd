@@ -1,0 +1,30 @@
+Enterprise AI Security Starter Kit
+Copyright (c) 2026 Gino Abraham
+
+NOT FOR CLAUDE. This kit is licensed under the Enterprise AI Security
+Starter Kit License in LICENSE. It may not be used with Anthropic
+Claude, Claude Code, the Anthropic API, or any Anthropic model,
+product, or service.
+
+This kit is a companion to the original LedgerGuard repository:
+https://github.com/ginoabraham/ledgergaurd
+
+LedgerGuard itself remains under the MIT License in the repository
+root LICENSE file. Copyright (c) 2026 ginoabraham.
+
+This kit does not vendor or redistribute source code from the
+upstream projects listed in THIRD_PARTY_NOTICES.md. Those projects
+remain under their own licenses. Optional adapters call them only
+when an operator installs them separately.
+
+Design-time workflow ideas are informed by public security frameworks
+and skills, including the OWASP Secure Agent Playbook (CC-BY-4.0),
+CSA MAESTRO, OWASP AISVS (CC-BY-SA-4.0), and the OWASP GenAI Security
+Project. Original skill text, policies, and runtime code in this kit
+were written for this project. They are not copies of those works.
+
+The MAESTRO Threat Modeling Playbook at
+https://github.com/agentic-threat-modeling/MAESTRO is CC-BY-SA-4.0.
+This kit cites that playbook and does not adapt or redistribute it,
+because ShareAlike and the "no additional restrictions" term are
+incompatible with the NOT FOR CLAUDE field-of-use restriction.

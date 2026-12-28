@@ -13,3 +13,5 @@ ui/dist/
 *.egg-info/
 sbom*.json
 bandit-report.json
+enterprise-ai-security/.venv/
+enterprise-ai-security/*.egg-info/

@@ -1,0 +1,37 @@
+controls:
+  - id: C-ID-1
+    maestro_layer: 6
+    name: Session authentication
+    implementation: src/enterprise_ai_security/identity.py
+  - id: C-AZ-1
+    maestro_layer: 3
+    name: Default-deny tool authorization
+    implementation: policies/tool-allowlist.yaml
+  - id: C-AZ-2
+    maestro_layer: 6
+    name: OPA policy-as-code
+    implementation: policies/agent-authorization.rego
+  - id: C-DATA-1
+    maestro_layer: 2
+    name: Tenant-aware retrieval
+    implementation: src/enterprise_ai_security/rag.py
+  - id: C-MODEL-1
+    maestro_layer: 1
+    name: Model allowlist and Claude denial
+    implementation: src/enterprise_ai_security/model_gateway.py
+  - id: C-EXEC-1
+    maestro_layer: 4
+    name: Sandboxed execution
+    implementation: src/enterprise_ai_security/sandbox.py
+  - id: C-OBS-1
+    maestro_layer: 5
+    name: Hash-chained audit
+    implementation: src/enterprise_ai_security/audit.py
+  - id: C-ECO-1
+    maestro_layer: 7
+    name: Delegation limits
+    implementation: src/enterprise_ai_security/delegation.py
+  - id: C-GATE-1
+    maestro_layer: 5
+    name: Release gate
+    implementation: src/enterprise_ai_security/release_gate.py

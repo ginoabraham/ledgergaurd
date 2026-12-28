@@ -1,0 +1,7 @@
+human_approval:
+  required_when:
+    - amount_cents_above: 50000
+    - tool_admin: true
+    - disposition: ask
+  timeout_seconds: 86400
+  on_timeout: deny

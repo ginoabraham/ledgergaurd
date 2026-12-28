@@ -1,0 +1,19 @@
+risks:
+  - id: R1
+    title: Prompt injection causes an unauthorized tool call
+    likelihood: high
+    impact: high
+    treatment: Tool gateway and default-deny policy
+    residual: Model may still attempt the call; the gateway must deny it
+  - id: R2
+    title: Cross-tenant document retrieval
+    likelihood: medium
+    impact: high
+    treatment: Secure RAG tenant and reader checks
+    residual: Source-system permissions must stay aligned with tuples
+  - id: R3
+    title: Kit used with Claude despite the license restriction
+    likelihood: medium
+    impact: medium
+    treatment: License marking and model gateway denial
+    residual: License enforcement is contractual; the gateway blocks known identifiers

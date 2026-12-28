@@ -1,0 +1,18 @@
+# Original Agentgateway-oriented template for this kit.
+# Agentgateway itself is Apache-2.0 and is not vendored here.
+binds:
+  - port: 8080
+    listeners:
+      - protocol: HTTP
+        routes:
+          - matches:
+              - path:
+                  prefix: /v1/models
+            policies:
+              ai:
+                promptGuard:
+                  request:
+                    - regex:
+                        action: reject
+                        rules:
+                          - "(?i)claude|anthropic"

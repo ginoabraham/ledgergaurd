@@ -1,0 +1,33 @@
+# Default-deny tool allowlist for the starter kit runtime.
+# Monetary limits are integer cents.
+default_action: deny
+kill_switch: false
+autonomy_level: 2
+allowed_models:
+  - mock
+  - local-sim
+denied_models:
+  - claude
+  - anthropic
+tools:
+  - name: get_invoice
+    scopes: [ledger:read]
+    allowed_arguments: [invoice_id]
+  - name: draft_journal_entry
+    scopes: [ledger:draft]
+    allowed_arguments: [invoice_id, amount_cents]
+    max_amount_cents: 50000
+  - name: post_journal_entry
+    scopes: [ledger:write_limited]
+    allowed_arguments: [invoice_id, amount_cents]
+    max_amount_cents: 50000
+    require_approval_above_cents: 50000
+  - name: retrieve_document
+    scopes: [rag:read]
+    allowed_arguments: [doc_id]
+  - name: update_vendor_bank_details
+    scopes: [vendor:admin]
+    admin: true
+  - name: release_payment
+    scopes: [vendor:admin]
+    admin: true

@@ -67,6 +67,7 @@ filterwarnings = ["ignore::DeprecationWarning"]
 line-length = 120
 target-version = "py311"
 src = ["src", "tests", "evals", "scripts"]
+extend-exclude = ["enterprise-ai-security"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC"]

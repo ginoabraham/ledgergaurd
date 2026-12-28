@@ -1,0 +1,17 @@
+levels:
+  0:
+    name: assistive
+    tools_execute: false
+    human_approval: always
+  1:
+    name: bounded
+    tools_execute: true
+    human_approval: writes
+  2:
+    name: supervised
+    tools_execute: true
+    human_approval: above_limit
+  3:
+    name: autonomous
+    tools_execute: true
+    human_approval: admin_only

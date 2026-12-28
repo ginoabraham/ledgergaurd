@@ -1,0 +1,6 @@
+delegation:
+  scopes_must_be_subset: true
+  amount_limit_must_not_increase: true
+  admin_scopes_forbidden: true
+  tenant_must_match: true
+  run_must_match: true
