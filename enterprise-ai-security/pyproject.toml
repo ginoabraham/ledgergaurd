@@ -37,7 +37,7 @@ pythonpath = ["src", "."]
 [tool.ruff]
 line-length = 120
 target-version = "py311"
-src = ["src", "tests", "security-tests", "scripts"]
+src = ["src", "tests", "security-tests", "skills"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "S"]

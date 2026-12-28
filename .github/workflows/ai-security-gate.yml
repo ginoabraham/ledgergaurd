@@ -26,7 +26,7 @@ jobs:
         run: grep -q "NOT FOR CLAUDE" LICENSE
       - name: Lint and typecheck
         run: |
-          python -m ruff check src tests security-tests scripts
+          python -m ruff check src tests security-tests skills
           python -m mypy --strict src/enterprise_ai_security
           python -m bandit -q -r src -ll
       - name: Security tests and release gate
