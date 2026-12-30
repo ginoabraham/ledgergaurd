@@ -60,6 +60,11 @@ class Settings(BaseSettings):
     local_jwt_signing_key: str = "ledgerguard-local-dev-signing-key-change-me"
     approval_hold_timeout_seconds: int = 86_400
     local_audit_encryption_key: str = ""  # empty => derived deterministically for local/emulator runs
+    tenant_id: str = "tenant-default"
+    spiffe_trust_domain: str = "ledgerguard.local"
+    tool_allowlist_policy: str = "tool-allowlist.yaml"
+    require_approver_token: bool = False
+    security_kill_switch: bool = False
 
     # AWS
     aws_region: str = "us-east-1"

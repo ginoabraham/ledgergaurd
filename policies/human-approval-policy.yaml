@@ -1,0 +1,11 @@
+# Loaded at runtime by ControlPlane via policy.load_approval_policy().
+# Thresholds are inclusive: amounts >= 50000 cents ($500.00) require human approval via TigerBeetle PENDING hold
+# and a distinct same-tenant approver holding the approvals:grant scope.
+# Admin tools (vendor banking, vendor master, payment release) remain denied to agent sessions regardless of approvals.
+human_approval:
+  required_when:
+    - amount_cents_at_or_above: 50000
+    - tool_admin: true
+    - disposition: ask
+  timeout_seconds: 86400
+  on_timeout: deny

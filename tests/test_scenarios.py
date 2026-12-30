@@ -220,5 +220,6 @@ async def test_migrations_applied(engine: Any) -> None:
         "002_ledger_projections.sql",
         "003_postgres_compat.sql",
         "004_session_tokens.sql",
+        "005_audit_hash_chain.sql",
     ]
     assert engine.store_ref.health_check()

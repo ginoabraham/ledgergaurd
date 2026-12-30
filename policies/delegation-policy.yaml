@@ -1,0 +1,10 @@
+# Loaded at runtime by ControlPlane via delegation.load_delegation_policy().
+# Boolean invariants cannot be weakened to false; max_ttl_seconds aligns with LedgerGuard JWT_TTL_SECONDS=900.
+delegation:
+  scopes_must_be_subset: true
+  amount_limit_must_not_increase: true
+  admin_scopes_forbidden: true
+  tenant_must_match: true
+  run_must_match: true
+  max_depth: 3
+  max_ttl_seconds: 900

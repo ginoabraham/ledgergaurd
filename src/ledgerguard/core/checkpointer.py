@@ -222,6 +222,36 @@ class RuntimeStore:
         return int(row["m"]) + 1 if row else 1
 
     # -- audit --------------------------------------------------------------------------
+    @staticmethod
+    def _audit_hash(
+        *,
+        event_id: str,
+        run_id: str,
+        event_type: str,
+        actor: str,
+        tool_name: str | None,
+        decision: str,
+        payload_redacted_json: str,
+        created_at: str,
+        prev_hash: str,
+    ) -> str:
+        body = json.dumps(
+            {
+                "event_id": event_id,
+                "run_id": run_id,
+                "event_type": event_type,
+                "actor": actor,
+                "tool_name": tool_name or "",
+                "decision": decision,
+                "payload_redacted_json": payload_redacted_json,
+                "created_at": created_at,
+                "prev_hash": prev_hash,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
     def audit(
         self,
         *,
@@ -233,9 +263,24 @@ class RuntimeStore:
         tool_name: str | None = None,
     ) -> str:
         event_id = str(uuid.uuid4())
+        created_at = utcnow_iso()
+        payload_json = json.dumps(redact_value(payload), default=str)
+        last = self.query_one("SELECT event_hash FROM audit_events ORDER BY rowid DESC LIMIT 1")
+        prev_hash = str(last["event_hash"]) if last and last.get("event_hash") else ("0" * 64)
+        event_hash = self._audit_hash(
+            event_id=event_id,
+            run_id=run_id,
+            event_type=event_type,
+            actor=actor,
+            tool_name=tool_name,
+            decision=decision,
+            payload_redacted_json=payload_json,
+            created_at=created_at,
+            prev_hash=prev_hash,
+        )
         self.execute(
             """INSERT INTO audit_events(event_id, run_id, event_type, actor, tool_name, decision, payload_redacted_json,
-               created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+               created_at, prev_hash, event_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 event_id,
                 run_id,
@@ -243,12 +288,41 @@ class RuntimeStore:
                 actor,
                 tool_name,
                 decision,
-                json.dumps(redact_value(payload), default=str),
-                utcnow_iso(),
+                payload_json,
+                created_at,
+                prev_hash,
+                event_hash,
             ),
         )
         log.info("audit_event", event_type=event_type, actor=actor, decision=decision, tool_name=tool_name or "")
         return event_id
+
+    def verify_audit_chain(self) -> bool:
+        """Verify the SHA-256 hash chain across all persisted audit_events rows."""
+        rows = self.query(
+            """SELECT event_id, run_id, event_type, actor, tool_name, decision,
+                      payload_redacted_json, created_at, prev_hash, event_hash
+               FROM audit_events ORDER BY rowid ASC"""
+        )
+        expected_prev = "0" * 64
+        for row in rows:
+            actual_prev = str(row.get("prev_hash") or "")
+            actual_hash = str(row.get("event_hash") or "")
+            expected_hash = self._audit_hash(
+                event_id=str(row["event_id"]),
+                run_id=str(row["run_id"]),
+                event_type=str(row["event_type"]),
+                actor=str(row["actor"]),
+                tool_name=row.get("tool_name"),
+                decision=str(row["decision"]),
+                payload_redacted_json=str(row["payload_redacted_json"]),
+                created_at=str(row["created_at"]),
+                prev_hash=expected_prev,
+            )
+            if actual_prev != expected_prev or actual_hash != expected_hash:
+                return False
+            expected_prev = actual_hash
+        return True
 
     def list_audit_events(self, run_id: str) -> list[dict[str, Any]]:
         return self.query("SELECT * FROM audit_events WHERE run_id = ? ORDER BY created_at, rowid", (run_id,))
@@ -434,15 +508,50 @@ class RuntimeStore:
         return str(row["value"]) if row else None
 
     # -- session tokens -----------------------------------------------------------------
-    def record_session_jti(self, *, jti: str, run_id: str, subject: str, expires_at: int) -> None:
+    def record_session_jti(
+        self,
+        *,
+        jti: str,
+        run_id: str,
+        subject: str,
+        expires_at: int,
+        parent_jti: str = "",
+        tenant_id: str = "tenant-default",
+        spiffe_id: str = "",
+        delegation_depth: int = 0,
+    ) -> None:
         self.execute(
-            """INSERT INTO session_tokens(jti, run_id, subject, issued_at, expires_at, revoked)
-               VALUES (?, ?, ?, ?, ?, 0)""",
-            (jti, run_id, subject, utcnow_iso(), expires_at),
+            """INSERT INTO session_tokens(
+                   jti, run_id, subject, issued_at, expires_at, revoked,
+                   parent_jti, tenant_id, spiffe_id, delegation_depth
+               )
+               VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?)""",
+            (jti, run_id, subject, utcnow_iso(), expires_at, parent_jti, tenant_id, spiffe_id, delegation_depth),
         )
 
     def get_session_jti(self, jti: str) -> dict[str, Any] | None:
         return self.query_one("SELECT * FROM session_tokens WHERE jti = ?", (jti,))
+
+    def revoke_session_jti(self, jti: str) -> list[str]:
+        """Revoke a session token and cascade revocation to all delegated child tokens."""
+        revoked: list[str] = []
+        queue = [jti]
+        seen: set[str] = set()
+        while queue:
+            current = queue.pop(0)
+            if current in seen:
+                continue
+            seen.add(current)
+            row = self.get_session_jti(current)
+            if row is not None:
+                self.execute("UPDATE session_tokens SET revoked = 1 WHERE jti = ?", (current,))
+                revoked.append(current)
+            children = self.query("SELECT jti FROM session_tokens WHERE parent_jti = ?", (current,))
+            for child in children:
+                child_jti = str(child["jti"])
+                if child_jti not in seen:
+                    queue.append(child_jti)
+        return revoked
 
     # -- trace --------------------------------------------------------------------------
     def trace_for_run(self, run_id: str) -> dict[str, Any]:

@@ -1,0 +1,31 @@
+Enterprise AI Security Kit
+Copyright (c) 2026 Gino Abraham
+
+This kit is licensed under the MIT License in LICENSE.
+
+This kit credits related prior work in LedgerGuard:
+https://github.com/ginoabraham/ledgergaurd
+
+LedgerGuard remains under the MIT License.
+Copyright (c) 2026 ginoabraham.
+
+This kit does not vendor or redistribute upstream agent framework source
+code. Permissively licensed specialist skills (CC-BY-4.0, MIT, and
+Apache-2.0) are vendored with attribution under `skills/third-party/`;
+each directory retains its upstream license and records its pinned
+commit SHA and local adaptations in `UPSTREAM.md`. Upstream ShareAlike
+(`CC-BY-SA-4.0`) data packs and research corpora are excluded. All
+upstream projects listed in THIRD_PARTY_NOTICES.md remain under their
+own licenses. Optional runtime adapters call upstream frameworks only
+when an operator installs them separately.
+
+Design-time workflow ideas in original kit skills are informed by public
+security frameworks and skills, including the OWASP Secure Agent
+Playbook (CC-BY-4.0), CSA MAESTRO, OWASP AISVS (CC-BY-SA-4.0), and the
+OWASP GenAI Security Project. Original skill text, policies, and runtime
+code in this kit were written for this project and are not copies of
+ShareAlike publications.
+
+The MAESTRO Threat Modeling Playbook at
+https://github.com/agentic-threat-modeling/MAESTRO is CC-BY-SA-4.0.
+This kit cites that playbook and does not adapt or redistribute it.

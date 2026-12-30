@@ -1,0 +1,77 @@
+# LedgerGuard Security Control Matrix mapped to CSA MAESTRO layers (1-7)
+controls:
+  - id: C-ID-1
+    maestro_layer: 6
+    name: Run-bound EdDSA & ControlPlane session authentication with SPIFFE IDs and cascading revocation
+    implementation: src/ledgerguard/core/sessions.py; src/enterprise_ai_security/identity.py
+    verification: tests/test_security_and_resilience.py; tests/test_security_kit_integration.py
+  - id: C-AZ-1
+    maestro_layer: 3
+    name: Default-deny tool & argument authorization (FastMCP PolicyGateway + ControlPlane)
+    implementation: policies/tool-allowlist.yaml; src/ledgerguard/core/mcp_gateway.py; src/ledgerguard/core/security_control_plane.py
+    verification: security-tests/test_adversarial.py; tests/test_security_kit_integration.py
+  - id: C-AZ-2
+    maestro_layer: 6
+    name: OPA Rego policy-as-code default-deny authorization
+    implementation: policies/agent-authorization.rego; policies/agent-authorization_test.rego
+    verification: .github/workflows/ai-security-gate.yml
+  - id: C-AMT-1
+    maestro_layer: 3
+    name: Integer minor-unit monetary bounds (cents) & deterministic EntryVerifier
+    implementation: src/enterprise_ai_security/amounts.py; src/ledgerguard/core/verifier.py; src/ledgerguard/domain/models.py
+    verification: tests/test_models.py; tests/test_verifier_and_journal.py; security-tests/test_adversarial.py
+  - id: C-DATA-1
+    maestro_layer: 2
+    name: Tenant-aware SecureRag & data-classification model-export enforcement
+    implementation: policies/data-classification.yaml; src/enterprise_ai_security/rag.py; src/ledgerguard/core/security_control_plane.py
+    verification: security-tests/test_adversarial.py; tests/test_security_kit_integration.py
+  - id: C-DATA-2
+    maestro_layer: 2
+    name: Untrusted invoice tag-breakout neutralization & PII/secret redaction
+    implementation: src/ledgerguard/core/agent.py; src/enterprise_ai_security/guardrails.py; src/ledgerguard/telemetry.py
+    verification: security-tests/test_adversarial.py; tests/test_security_and_resilience.py
+  - id: C-MODEL-1
+    maestro_layer: 1
+    name: Model allowlist & deterministic output secret scanning
+    implementation: src/enterprise_ai_security/model_gateway.py; src/ledgerguard/core/security_control_plane.py; runtime/model-gateway/agentgateway.yaml
+    verification: security-tests/test_adversarial.py; tests/test_security_kit_integration.py
+  - id: C-EXEC-1
+    maestro_layer: 4
+    name: Sandboxed subprocess execution (empty allowlist by default) & non-root container (UID 10001)
+    implementation: src/enterprise_ai_security/sandbox.py; src/ledgerguard/core/security_control_plane.py; Dockerfile
+    verification: tests/test_security_kit_integration.py; .github/workflows/ci-devsecops.yml
+  - id: C-APP-1
+    maestro_layer: 3
+    name: Distinct-approver human-in-the-loop gate (approvals:grant, TigerBeetle 24h PENDING hold, re-verification)
+    implementation: policies/human-approval-policy.yaml; src/ledgerguard/core/agent.py; src/ledgerguard/core/security_control_plane.py
+    verification: tests/test_design_fixes.py; tests/test_security_kit_integration.py
+  - id: C-OBS-1
+    maestro_layer: 5
+    name: SHA-256 hash-chained audit logs (SQLite + ControlPlane) & AES-256-GCM WORM audit archive
+    implementation: src/ledgerguard/core/checkpointer.py; src/ledgerguard/migrations/005_audit_hash_chain.sql; src/enterprise_ai_security/audit.py
+    verification: tests/test_security_kit_integration.py; tests/test_scenarios.py
+  - id: C-RES-1
+    maestro_layer: 5
+    name: Emergency kill switch, LLM circuit breaker, and FinOps token/cost/tool-call budget kill switches
+    implementation: src/ledgerguard/core/circuit_breaker.py; src/enterprise_ai_security/circuit_breaker.py; src/ledgerguard/core/agent.py
+    verification: tests/test_security_and_resilience.py; tests/test_security_kit_integration.py
+  - id: C-API-1
+    maestro_layer: 4
+    name: FastAPI input path-traversal validation, scoped CORS, and defensive security headers
+    implementation: src/ledgerguard/api/main.py
+    verification: tests/test_security_kit_integration.py
+  - id: C-ECO-1
+    maestro_layer: 7
+    name: Multi-agent delegation attenuation limits and cascading revocation
+    implementation: src/enterprise_ai_security/delegation.py; src/ledgerguard/core/sessions.py
+    verification: security-tests/test_adversarial.py; tests/test_security_kit_integration.py
+  - id: C-ECO-2
+    maestro_layer: 7
+    name: Delegation policy invariants (subset scopes, non-increasing amount, max depth 3, max TTL 900s)
+    implementation: policies/delegation-policy.yaml
+    verification: tests/test_security_kit_integration.py
+  - id: C-GATE-1
+    maestro_layer: 5
+    name: Automated AI security release gate (eas-gate, ruff, mypy strict, bandit, pip-audit, OPA, adversarial tests)
+    implementation: src/enterprise_ai_security/release_gate.py; .github/workflows/ai-security-gate.yml; .github/workflows/ci-devsecops.yml
+    verification: Makefile; .github/workflows/ai-security-gate.yml

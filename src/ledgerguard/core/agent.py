@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 import uuid
 from typing import Any
@@ -23,8 +24,15 @@ from ledgerguard.core.journal import (
 from ledgerguard.core.mcp_gateway import PolicyGateway
 from ledgerguard.core.policy_registry import PolicyMatrix, VersionedAsset
 from ledgerguard.core.router import ThreeWayMatchRouter
+from ledgerguard.core.security_control_plane import LedgerGuardControlPlane
 from ledgerguard.core.sessions import TokenIssuer
-from ledgerguard.domain.exceptions import BudgetExceededError, CircuitOpenError, LedgerError, LLMTransientError
+from ledgerguard.domain.exceptions import (
+    BudgetExceededError,
+    CircuitOpenError,
+    LedgerError,
+    LLMTransientError,
+    PolicyError,
+)
 from ledgerguard.domain.models import (
     ACCOUNT_AP_CONTROL,
     ACCOUNT_FREIGHT,
@@ -56,11 +64,19 @@ from ledgerguard.telemetry import (
 log = get_logger("ledgerguard.agent")
 
 ESTIMATED_AGENT_COST_MICROS = 9_000  # estimated spend avoided per fast-path invoice
+_UNTRUSTED_TAG_RE = re.compile(r"<\s*/?\s*untrusted_(?:invoice_)?document\s*>", re.IGNORECASE)
 
 
 def render_invoice_document(invoice: InvoiceDocument) -> str:
     payload = invoice.model_dump(mode="json")
-    return "<untrusted_invoice_document>\n" + json.dumps(payload, sort_keys=True) + "\n</untrusted_invoice_document>"
+    serialized = json.dumps(payload, sort_keys=True)
+    # Neutralize embedded delimiter tags recursively so untrusted invoice fields cannot break out.
+    while True:
+        cleaned = _UNTRUSTED_TAG_RE.sub("", serialized)
+        if cleaned == serialized:
+            break
+        serialized = cleaned
+    return "<untrusted_invoice_document>\n" + serialized + "\n</untrusted_invoice_document>"
 
 
 class ReconciliationEngine:
@@ -74,6 +90,7 @@ class ReconciliationEngine:
         prompt: VersionedAsset,
         policy: PolicyMatrix,
         breaker: CircuitBreaker | None = None,
+        control_plane: LedgerGuardControlPlane | None = None,
     ) -> None:
         self.adapters = adapters
         self.store = store
@@ -81,6 +98,7 @@ class ReconciliationEngine:
         self.settings = settings or get_settings()
         self.prompt = prompt
         self.policy = policy
+        self.control_plane = control_plane or LedgerGuardControlPlane(settings=self.settings)
         self.router = ThreeWayMatchRouter(erp, store, self.settings)
         self.signing_key = self.settings.local_jwt_signing_key
         self.issuer = TokenIssuer(self.signing_key, self.settings, registry=self.store)
@@ -91,6 +109,7 @@ class ReconciliationEngine:
             issuer=self.issuer.for_verifier(),
             policy=policy,
             settings=self.settings,
+            control_plane=self.control_plane,
         )
         self.llm = ResilientLLM(adapters.llm, breaker or CircuitBreaker())
         self.audit_key: bytes | None = None
@@ -194,6 +213,23 @@ class ReconciliationEngine:
                 self.store.save_checkpoint(
                     run_id=run_id, step_num=1, node_name="ingest", state={"invoice": invoice.model_dump(mode="json")}
                 )
+                try:
+                    self.control_plane.check_kill_switch(run_id=run_id)
+                except PolicyError as exc:
+                    self.store.audit(
+                        run_id=run_id,
+                        event_type="SECURITY_KILL_SWITCH",
+                        actor="control_plane",
+                        decision=f"{exc.status} {exc.error_code}",
+                        payload={"error": exc.message},
+                    )
+                    return self._finish(
+                        run_id,
+                        RunStatus.BLOCKED,
+                        ExecutionPath.NONE,
+                        {"outcome": "DENIED", "error_code": exc.error_code, "reason": exc.message},
+                        llm_calls=0,
+                    )
                 existing = self.store.get_posting(invoice.invoice_id)
                 if existing is not None and existing["status"] == "POSTED" and existing["run_id"] != run_id:
                     prior = self.store.get_run(existing["run_id"])
@@ -324,9 +360,26 @@ class ReconciliationEngine:
                 if tool_calls >= self.settings.max_tool_calls or cost_micros > self.settings.max_run_cost_usd_micros:
                     raise BudgetExceededError(f"run exceeded budget: tool_calls={tool_calls} cost_micros={cost_micros}")
                 try:
+                    self.control_plane.assert_model_allowed(self.llm.model_name, run_id=run_id)
                     response = await self.llm.complete(
                         system=system, messages=messages, tools=self.gateway.tool_definitions()
                     )
+                    self.control_plane.inspect_model_output(response.content, run_id=run_id)
+                except PolicyError as exc:
+                    self.store.audit(
+                        run_id=run_id,
+                        event_type="SECURITY_POLICY_DENIAL",
+                        actor="control_plane",
+                        decision=f"{exc.status} {exc.error_code}",
+                        payload={"error": exc.message, "model": self.llm.model_name},
+                    )
+                    ctx.terminal = {
+                        "outcome": "DENIED",
+                        "error_code": exc.error_code,
+                        "status": exc.status,
+                        "reason": exc.message,
+                    }
+                    break
                 except CircuitOpenError as exc:
                     ctx.terminal = {"outcome": "AWAITING_APPROVAL", "reason": str(exc), "pending": []}
                     break
@@ -544,12 +597,26 @@ class ReconciliationEngine:
         reviewer: str,
         decision: str = "approve",
         lines: list[dict[str, Any]] | None = None,
+        approver_token: str | None = None,
     ) -> dict[str, Any]:
         run = self.store.get_run(run_id)
         if run is None:
             raise KeyError(run_id)
         if run["status"] != RunStatus.AWAITING_APPROVAL:
             raise ValueError(f"run {run_id} is not awaiting approval (status {run['status']})")
+        self.control_plane.check_kill_switch(run_id=run_id, actor=reviewer)
+        if approver_token:
+            approver_claims = self.issuer.verify(approver_token)
+            self.control_plane.verify_distinct_approver(approver_claims, run_id=run_id)
+            reviewer = approver_claims.sub
+        elif self.settings.require_approver_token:
+            raise PolicyError(
+                "approver_token carrying approvals:grant scope is required to approve or reject runs",
+                error_code="UNAUTHENTICATED",
+                status=401,
+            )
+        if not reviewer or reviewer.strip().lower() in {"ledgerguard-agent", "ap_agent"}:
+            raise PolicyError("self-approval or blank reviewer identity is denied", error_code="SELF_APPROVAL_DENIED")
         bind_run_context(run_id, run["invoice_id"])
         try:
             with span("reconcile.resume", {"run.id": run_id, "invoice.id": run["invoice_id"]}):

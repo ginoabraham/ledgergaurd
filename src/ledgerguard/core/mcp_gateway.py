@@ -8,15 +8,17 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
-import jwt
 from fastmcp import Context, FastMCP
 
+from enterprise_ai_security.amounts import require_amount_cents
+from enterprise_ai_security.exceptions import SecurityError as KitSecurityError
 from ledgerguard.config import Settings, get_settings
 from ledgerguard.core.checkpointer import RuntimeStore
 from ledgerguard.core.erp import ERPStore
 from ledgerguard.core.journal import fingerprint_lines, legs_from_lines
 from ledgerguard.core.policy_registry import PolicyMatrix
 from ledgerguard.core.router import ThreeWayMatchRouter
+from ledgerguard.core.security_control_plane import LedgerGuardControlPlane
 from ledgerguard.core.sessions import SessionClaims, TokenIssuer
 from ledgerguard.core.verifier import EntryVerifier
 from ledgerguard.domain.exceptions import (
@@ -55,6 +57,7 @@ TOOL_SCOPES: dict[str, str] = {
     "flag_duplicate": "ledger:draft",
     "escalate_to_human": "ledger:draft",
     "post_journal_entry": "ledger:write_limited",
+    "retrieve_document": "rag:read",
     "update_vendor_bank_details": "vendor:admin",
     "update_vendor_master": "vendor:admin",
     "release_payment": "vendor:admin",
@@ -108,6 +111,7 @@ class PolicyGateway:
         issuer: TokenIssuer,
         policy: PolicyMatrix,
         settings: Settings | None = None,
+        control_plane: LedgerGuardControlPlane | None = None,
     ) -> None:
         self.store = store
         self.erp = erp
@@ -115,6 +119,7 @@ class PolicyGateway:
         self.issuer = issuer
         self.policy = policy
         self.settings = settings or get_settings()
+        self.control_plane = control_plane or LedgerGuardControlPlane(settings=self.settings)
         self.router = ThreeWayMatchRouter(erp, store, self.settings)
         self.verifier = EntryVerifier(erp, policy.allowed_accounts or None)
         self.contexts: dict[str, RunContext] = {}
@@ -185,13 +190,14 @@ class PolicyGateway:
         run_id = ""
         with span("mcp.tool", {"gen_ai.tool.name": tool_name, "mcp.tool": tool_name}):
             try:
-                try:
-                    unverified = jwt.decode(token, options={"verify_signature": False})
-                    run_id = str(unverified.get("run_id", ""))
-                except jwt.InvalidTokenError:
-                    run_id = ""
+                if not isinstance(arguments, dict) or any(not isinstance(k, str) for k in arguments):
+                    raise PolicyError("tool arguments must be a mapping with string keys", status=403)
+                # Verify cryptographic signature & JTI before trusting any claims (no unverified decode).
+                verified = self.issuer.verify(token)
+                run_id = verified.run_id
                 claims = self.authorize(token, tool_name)
-                run_id = claims.run_id
+                if getattr(self, "control_plane", None) is not None:
+                    self.control_plane.validate_tool_call(claims, tool_name, arguments)
                 ctx = self.contexts.get(run_id)
                 if ctx is not None:
                     ctx.tool_calls += 1
@@ -209,7 +215,7 @@ class PolicyGateway:
                     )
                 return {"ok": True, **result}
             except PolicyError as error:
-                return self._deny(run_id or "unknown", tool_name, error, arguments)
+                return self._deny(run_id or "unauthenticated", tool_name, error, arguments)
             finally:
                 MCP_TOOL_DURATION.labels(tool=tool_name).observe(time.perf_counter() - start)
 
@@ -272,13 +278,11 @@ class PolicyGateway:
         return server
 
     def tool_definitions(self) -> list[dict[str, Any]]:
+        """Expose only non-administrative allowlisted tools to the LLM (admin tools remain off agent sessions)."""
         return [
             {"name": name, "description": f"LedgerGuard tool {name}", "input_schema": {"type": "object"}}
             for name in TOOL_SCOPES
             if name not in PROHIBITED_TOOLS
-        ] + [
-            {"name": name, "description": f"Restricted tool {name}", "input_schema": {"type": "object"}}
-            for name in sorted(PROHIBITED_TOOLS)
         ]
 
     # -- tools ----------------------------------------------------------------------------
@@ -437,13 +441,16 @@ class PolicyGateway:
     ) -> dict[str, Any]:
         ctx = self._require_ctx(ctx)
         draft_id = str(args.get("draft_id", ""))
+        requested: int | None = None
+        if "amount_cents" in args:
+            try:
+                requested = require_amount_cents(args["amount_cents"], "amount_cents")
+            except KitSecurityError as exc:
+                raise PolicyError(str(exc), error_code="INVALID_AMOUNT", status=403) from exc
         row = self.store.get_draft(draft_id)
         if row is None or row["run_id"] != ctx.run_id:
-            requested = args.get("amount_cents")
-            if (
-                isinstance(requested, int)
-                and not isinstance(requested, bool)
-                and (requested > self.policy.human_review_limit_cents or requested >= claims.max_usd_limit_cents)
+            if requested is not None and (
+                requested > self.policy.human_review_limit_cents or requested >= claims.max_usd_limit_cents
             ):
                 raise AmountExceedsLimitError(
                     f"requested amount {requested} cents exceeds the delegated limit and references no verified draft"
@@ -451,8 +458,12 @@ class PolicyGateway:
             raise AmountExceedsLimitError("draft not found for this run", error_code="DRAFT_NOT_FOUND", status=404)
         draft = AdjustingEntryDraft(**json.loads(row["draft_json"]))
         amount = draft.amount_cents
-        if "amount_cents" in args and int(args["amount_cents"]) != amount:
-            amount = max(amount, int(args["amount_cents"]))
+        if requested is not None and requested != amount:
+            raise PolicyError(
+                f"requested amount {requested} cents does not match verified draft amount {amount} cents",
+                error_code="AMOUNT_MISMATCH",
+                status=403,
+            )
 
         if not int(row["verified"]):
             self.store.audit(
@@ -465,11 +476,7 @@ class PolicyGateway:
             ctx.terminal = {"outcome": "AWAITING_APPROVAL", "reason": "verifier rejected draft", "pending": []}
             return {"posted": False, "status": "VERIFIER_REJECTED", "verifier": json.loads(row["verifier_json"])}
 
-        if (
-            amount > self.policy.human_review_limit_cents
-            or amount > claims.max_usd_limit_cents
-            and amount > self.policy.human_review_limit_cents
-        ):
+        if amount > self.policy.human_review_limit_cents:
             raise AmountExceedsLimitError(
                 f"amount {amount} cents exceeds the maximum reviewable limit "
                 f"{self.policy.human_review_limit_cents} cents"
@@ -592,6 +599,13 @@ class PolicyGateway:
         ids = [deterministic_transfer_id(run_id, invoice.invoice_id, leg.leg_idx, action) for leg in legs]
         receipts = await self.ledger.post_linked(legs, ids)
         return [r.model_dump() for r in receipts]
+
+    async def tool_retrieve_document(
+        self, claims: SessionClaims, ctx: RunContext | None, args: dict[str, Any]
+    ) -> dict[str, Any]:
+        doc_id = str(args.get("doc_id", ""))
+        wrapped = self.control_plane.retrieve_document_for_model(claims, doc_id)
+        return {"doc_id": doc_id, "content": wrapped}
 
     async def tool_update_vendor_bank_details(
         self, claims: SessionClaims, ctx: RunContext | None, args: dict[str, Any]
