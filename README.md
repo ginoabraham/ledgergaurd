@@ -188,18 +188,27 @@ export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
 - Distributed traces: Jaeger at http://localhost:16686 (service `ledgerguard`).
 - Metrics and alerts: Prometheus at http://localhost:9090 (rules from `ops/alerts.yml`).
 - Dashboard: Grafana at http://localhost:3001, dashboard "LedgerGuard Agentic Ops & FinOps".
-- Security gates: `make check-security` (Ruff, mypy strict, Bandit, pip-audit).
+- Security gates: `make check-security` (Ruff, mypy strict, Bandit, pip-audit, `eas-gate check-files`) and `make gate` (full Enterprise AI Security Kit release gate + adversarial suite).
 - Control totals: `make reconcile-totals` compares posted projections with TigerBeetle balances and
   halts automated posting on any variance.
 - DLQ: `make replay-dlq` lists dead-lettered messages; `python scripts/replay_dlq.py --replay` redrives
   them with their original idempotency keys.
 - Stop the stack with `make down-obs`.
 
+## Enterprise AI Security Kit integration
+
+LedgerGuard integrates [`ginoabraham/enterprise-ai-security-kit`](https://github.com/ginoabraham/enterprise-ai-security-kit) across all four maturity levels:
+
+- **Skills catalog (`skills/`):** Master 8-step orchestrator [`skills/enterprise-ai-security/SKILL.md`](skills/enterprise-ai-security/SKILL.md), 6 original kit-runtime and standards skills (MIT), and 14 vendored specialist skills under `skills/third-party/` with licenses and pinned SHAs preserved (`NOTICE`, `ATTRIBUTION.md`, `THIRD_PARTY_NOTICES.md`).
+- **Fail-closed runtime control plane (`src/ledgerguard/core/security_control_plane.py` + `src/enterprise_ai_security/`):** Enforces `policies/tool-allowlist.yaml`, `policies/human-approval-policy.yaml`, `policies/delegation-policy.yaml`, and `policies/data-classification.yaml` on the live execution path — including model allowlisting, output secret scanning, tag-breakout stripping, `SecureRag` tenant/classification checks, distinct same-tenant human approvers (`approvals:grant`), cascading session revocation, empty-allowlist `ExecutionSandbox`, emergency kill switch, and SHA-256 hash-chained audit logs (`GET /security/audit/verify`).
+- **Governance, architecture & audit evidence:** `architecture/`, `governance/`, `runtime/`, `security-tests/`, and executed workflow evidence under `evidence/` (`architecture-inventory.md`, `risk-classification.md`, `threat-model.md`, `control-design.md`, `verification.md`, `security-evidence.md`).
+
 ## Repository layout
 
 See the specification layout: `src/ledgerguard/` (domain, ports, adapters, core, api, migrations),
-`scripts/`, `evals/`, `tests/`, `fixtures/`, `prompts/`, `policies/`, `ops/`, `ui/`,
-`infra/terraform/{aws,azure,gcp}`, and `docs/` (ADRs, runbooks, design concerns).
+`src/enterprise_ai_security/`, `skills/`, `policies/`, `governance/`, `architecture/`, `runtime/`,
+`evidence/`, `security-tests/`, `scripts/`, `evals/`, `tests/`, `fixtures/`, `prompts/`, `ops/`,
+`ui/`, `infra/terraform/{aws,azure,gcp}`, and `docs/` (ADRs, runbooks, design concerns).
 
 ## Configuration
 
@@ -207,5 +216,7 @@ All configuration comes from environment variables; see `.env.example`. Notable 
 
 - `EXECUTION_MODE=shadow|active`: shadow mode records proposed entries without ledger writes.
 - `FEATURE_AUTO_POST_ENABLED=false`: master kill switch forcing human review.
+- `SECURITY_KILL_SWITCH=true`: immediate control-plane emergency stop blocking all runs, tools, and approvals.
+- `REQUIRE_APPROVER_TOKEN=true`: enforces distinct same-tenant EdDSA `X-Approver-Token` (`approvals:grant`) on `/runs/{run_id}/resume`.
 - `CANARY_VENDOR_ALLOWLIST`: limits autonomous posting to listed vendors.
 - `MAX_TOOL_CALLS=12` and `MAX_RUN_COST_USD_MICROS=250000`: budget kill switch (`BUDGET_EXCEEDED`).

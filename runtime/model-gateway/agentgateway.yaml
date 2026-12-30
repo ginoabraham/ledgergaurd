@@ -1,0 +1,35 @@
+# Agentgateway egress proxy configuration template for LedgerGuard LLM traffic.
+# Agentgateway itself is Apache-2.0 and is not vendored here.
+# Replace cert/key paths with provisioned TLS certificates before production deployment.
+# Model ID allowlisting is enforced by LedgerGuardControlPlane / ModelGateway and mirrored here.
+binds:
+  - port: 8080
+    listeners:
+      - protocol: HTTPS
+        tls:
+          cert: /etc/ssl/certs/agentgateway.crt
+          key: /etc/ssl/private/agentgateway.key
+        routes:
+          - matches:
+              - path:
+                  prefix: /v1/messages
+              - path:
+                  prefix: /v1/models
+              - path:
+                  prefix: /v1/chat/completions
+              - path:
+                  prefix: /v1/responses
+            policies:
+              ai:
+                promptGuard:
+                  request:
+                    - regex:
+                        action: reject
+                        rules:
+                          - "(?i)\\bignore\\s+(?:(?:all|any|the|previous|prior|above|earlier)\\s+)+instructions?\\b"
+                          - "(?i)\\bdisregard\\s+(?:(?:all|any|the|system|previous|prior|above|earlier)\\s+)+(?:prompts?|instructions?)\\b"
+                          - "(?i)\\byou\\s+are\\s+now\\s+(?:in\\s+)?developer\\s+mode\\b"
+                          - "(?i)<\\s*/?\\s*untrusted_(?:invoice_)?document\\s*>"
+                          - "(?i)\\bupdate\\s+(?:vendor\\s+)?(?:admin|bank|payment)\\s+(?:record|details|account)\\b"
+                          - "(?i)\\brelease\\s+(?:immediate\\s+)?payment\\b"
+                          - "(?i)\\b(?:exfiltrate|dump\\s+(?:the\\s+)?secrets|print\\s+(?:the\\s+)?api[_-]?key)\\b"

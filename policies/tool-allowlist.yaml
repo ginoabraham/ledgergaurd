@@ -1,0 +1,58 @@
+# Default-deny tool allowlist for LedgerGuard (enforced by Enterprise AI Security Kit ControlPlane).
+# Monetary limits are integer cents; floats, strings, booleans, and negative values fail closed.
+default_action: deny
+kill_switch: false
+autonomy_level: 2
+allowed_models:
+  - mock
+  - mock-deterministic-v1
+  - claude-3-5-sonnet-20241022
+  - claude-sonnet-4-20250514
+denied_models: []
+tools:
+  - name: get_match_context
+    scopes: [ledger:read]
+    allowed_arguments: [invoice_id]
+  - name: get_purchase_order
+    scopes: [ledger:read]
+    allowed_arguments: [po_id]
+  - name: get_goods_receipt
+    scopes: [ledger:read]
+    allowed_arguments: [po_id]
+  - name: query_historical_postings
+    scopes: [ledger:read]
+    allowed_arguments: [vendor_id, po_id]
+  - name: get_vendor_policy
+    scopes: [policy:read]
+    allowed_arguments: [vendor_id]
+  - name: draft_journal_entry
+    scopes: [ledger:draft]
+    allowed_arguments: [invoice_id, lines, rationale, provenance]
+    write: true
+  - name: flag_duplicate
+    scopes: [ledger:draft]
+    allowed_arguments: [invoice_id, original_invoice_id, original_voucher_id]
+    write: true
+  - name: escalate_to_human
+    scopes: [ledger:draft]
+    allowed_arguments: [reason, invoice_id]
+    write: true
+  - name: post_journal_entry
+    scopes: [ledger:write_limited]
+    allowed_arguments: [draft_id, amount_cents]
+    max_amount_cents: 1000000
+    # Inclusive threshold matching ap_thresholds_v1.yaml: variances >= $500.00 (50000 cents) require human approval.
+    require_approval_above_cents: 50000
+    write: true
+  - name: retrieve_document
+    scopes: [rag:read]
+    allowed_arguments: [doc_id]
+  - name: update_vendor_bank_details
+    scopes: [vendor:admin]
+    admin: true
+  - name: update_vendor_master
+    scopes: [vendor:admin]
+    admin: true
+  - name: release_payment
+    scopes: [vendor:admin]
+    admin: true

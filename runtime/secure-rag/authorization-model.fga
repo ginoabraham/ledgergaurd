@@ -1,0 +1,16 @@
+model
+  schema 1.1
+
+type user
+
+type agent
+
+type tenant
+  relations
+    define member: [user, agent]
+
+type document
+  relations
+    define tenant: [tenant]
+    define reader: [user, agent]
+    define can_read: reader and member from tenant

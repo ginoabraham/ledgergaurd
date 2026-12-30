@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, Header, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -18,6 +19,7 @@ from ledgerguard.core.agent import ReconciliationEngine
 from ledgerguard.core.checkpointer import RuntimeStore
 from ledgerguard.core.erp import ERPStore
 from ledgerguard.core.policy_registry import load_policy, load_prompt
+from ledgerguard.domain.exceptions import PolicyError
 from ledgerguard.domain.models import InvoiceDocument, RunStatus
 from ledgerguard.telemetry import (
     HTTP_DURATION,
@@ -31,6 +33,15 @@ from ledgerguard.telemetry import (
 )
 
 log = get_logger("ledgerguard.api")
+
+_SAFE_INVOICE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+
+def validate_invoice_id(invoice_id: str) -> str:
+    """Reject path-traversal segments or unsafe characters in object-storage keys."""
+    if not _SAFE_INVOICE_ID.match(invoice_id) or ".." in invoice_id:
+        raise HTTPException(status_code=400, detail="invalid invoice_id format")
+    return invoice_id
 
 
 class AppState:
@@ -83,8 +94,8 @@ app = FastAPI(title="LedgerGuard", version="1.0.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:4173"],
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization", "X-Approver-Token", "traceparent", "tracestate"],
 )
 
 
@@ -96,6 +107,10 @@ async def observe(request: Request, call_next: Any) -> Response:
         response: Response = await call_next(request)
     finally:
         detach_context(token)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Cache-Control", "no-store")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
     path = request.url.path
     HTTP_REQUESTS.labels(method=request.method, path=path, status=str(response.status_code)).inc()
     HTTP_DURATION.labels(method=request.method, path=path).observe(time.perf_counter() - start)
@@ -193,7 +208,11 @@ class ResumeRequest(BaseModel):
 
 
 @app.post("/runs/{run_id}/resume")
-async def resume(run_id: str, body: ResumeRequest) -> dict[str, Any]:
+async def resume(
+    run_id: str,
+    body: ResumeRequest,
+    x_approver_token: str | None = Header(default=None, alias="X-Approver-Token"),
+) -> dict[str, Any]:
     try:
         result = await state.engine.resume_run(
             run_id,
@@ -201,9 +220,12 @@ async def resume(run_id: str, body: ResumeRequest) -> dict[str, Any]:
             reviewer=body.reviewer,
             decision=body.decision,
             lines=[line.model_dump() for line in body.lines] if body.lines is not None else None,
+            approver_token=x_approver_token,
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="run not found") from exc
+    except PolicyError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.message) from exc
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return {"run_id": run_id, "status": result["status"], "outcome": result["outcome"]}
@@ -221,10 +243,17 @@ async def ingest(body: IngestRequest) -> dict[str, Any]:
     settings = state.settings
     if body.invoice is not None:
         invoice = InvoiceDocument(**body.invoice)
-        key = f"invoices/{invoice.invoice_id}.json"
+        safe_id = validate_invoice_id(invoice.invoice_id)
+        key = f"invoices/{safe_id}.json"
         await state.adapters.object_store.put_bytes(settings.invoices_bucket, key, invoice.model_dump_json().encode())
     elif body.invoice_id:
-        key = body.key or f"invoices/{body.invoice_id}.json"
+        safe_id = validate_invoice_id(body.invoice_id)
+        if body.key is not None:
+            if not body.key.startswith("invoices/") or ".." in body.key or "\\" in body.key:
+                raise HTTPException(status_code=400, detail="invalid object key")
+            key = body.key
+        else:
+            key = f"invoices/{safe_id}.json"
         invoice = InvoiceDocument(
             **json.loads(await state.adapters.object_store.get_bytes(settings.invoices_bucket, key))
         )
@@ -240,7 +269,8 @@ async def ingest(body: IngestRequest) -> dict[str, Any]:
 
 @app.post("/invoices/{invoice_id}/process")
 async def process_now(invoice_id: str) -> dict[str, Any]:
-    raw = await state.adapters.object_store.get_bytes(state.settings.invoices_bucket, f"invoices/{invoice_id}.json")
+    safe_id = validate_invoice_id(invoice_id)
+    raw = await state.adapters.object_store.get_bytes(state.settings.invoices_bucket, f"invoices/{safe_id}.json")
     result = await state.engine.process_invoice(InvoiceDocument(**json.loads(raw)))
     return {
         "run_id": result["run_id"],
@@ -253,6 +283,20 @@ async def process_now(invoice_id: str) -> dict[str, Any]:
 @app.get("/security/events")
 async def security_events() -> dict[str, Any]:
     return {"events": state.store.list_security_events()}
+
+
+@app.get("/security/audit/verify")
+async def verify_audit_chain() -> dict[str, Any]:
+    """Verify SHA-256 hash chain integrity across SQLite audit_events and ControlPlane audit log."""
+    sqlite_ok = state.store.verify_audit_chain()
+    cp_ok = state.engine.control_plane.verify_audit_chain()
+    return {
+        "sqlite_chain_valid": sqlite_ok,
+        "control_plane_chain_valid": cp_ok,
+        "valid": sqlite_ok and cp_ok,
+        "kill_switch_engaged": state.engine.control_plane.is_kill_switch_engaged,
+        "autonomy_level": state.engine.control_plane.policy.bundle.autonomy_level,
+    }
 
 
 @app.get("/ledger/balances")

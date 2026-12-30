@@ -5,7 +5,7 @@ COMPOSE := docker compose
 ENV_COMMON := EMULATOR_MODE=true LLM_MODE=mock
 
 .PHONY: setup up-aws down-aws up-azure down-azure up-gcp down-gcp test-aws test-azure test-gcp test-all-clouds \
-        up-obs down-obs check-security reconcile-totals replay-dlq test lint format tigerbeetle-format
+        up-obs down-obs check-security gate reconcile-totals replay-dlq test lint format tigerbeetle-format
 
 setup:
 	@command -v uv >/dev/null 2>&1 || python3 -m pip install --user uv
@@ -66,7 +66,7 @@ test-all-clouds:
 	$(PY) scripts/parity_report.py
 
 test:
-	$(PY) -m pytest tests/ evals/ -q
+	$(PY) -m pytest tests/ security-tests/ evals/ -q
 
 lint:
 	.venv/bin/ruff check .
@@ -79,9 +79,13 @@ format:
 check-security:
 	.venv/bin/ruff check .
 	.venv/bin/ruff format --check .
-	.venv/bin/mypy --strict src/ledgerguard
+	.venv/bin/mypy --strict src/ledgerguard src/enterprise_ai_security
 	.venv/bin/bandit -q -r src/ -ll
 	.venv/bin/pip-audit --progress-spinner off || true
+	.venv/bin/eas-gate check-files --root .
+
+gate:
+	$(PY) -m enterprise_ai_security.cli gate --root .
 
 reconcile-totals:
 	$(PY) scripts/reconcile_control_totals.py

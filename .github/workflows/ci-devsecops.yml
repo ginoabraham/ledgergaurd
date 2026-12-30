@@ -28,9 +28,11 @@ jobs:
       - name: Ruff format
         run: .venv/bin/ruff format --check .
       - name: Mypy strict
-        run: .venv/bin/mypy --strict src/ledgerguard
+        run: .venv/bin/mypy --strict src/ledgerguard src/enterprise_ai_security
       - name: Bandit SAST (no medium/high findings)
         run: .venv/bin/bandit -r src/ -ll -q
+      - name: Enterprise AI Security Kit gate check
+        run: .venv/bin/eas-gate check-files --root .
       - name: pip-audit dependency scan
         run: .venv/bin/pip-audit --progress-spinner off
       - name: Install CycloneDX SBOM tool

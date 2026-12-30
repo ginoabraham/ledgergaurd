@@ -1,0 +1,125 @@
+# LedgerGuard AI & Agentic Security Risk Register
+risks:
+  - id: R1
+    title: Indirect prompt injection in vendor invoice notes triggers unauthorized admin tool call or fraudulent posting
+    owasp_ref: [LLM01, ASI01, ASI02]
+    maestro_layer: 3
+    likelihood: high
+    impact: critical
+    treatment: >
+      Untrusted document isolation with tag-breakout stripping (render_invoice_document + wrap_untrusted),
+      default-deny tool-allowlist.yaml + PolicyGateway scopes, admin:true prohibition on agent sessions,
+      prohibited tools removed from LLM tool definitions, and deterministic EntryVerifier before ledger write.
+    residual: >
+      A compromised LLM may still emit malicious tool calls or biased rationales; runtime containment blocks
+      unauthorized tools and unbalanced/ungrounded entries, routing anomalies to human review.
+    owner: Security Engineering / AP Platform
+    status: mitigated
+  - id: R2
+    title: Cross-tenant document retrieval or leakage of confidential vendor banking/tax data to LLM
+    owasp_ref: [LLM02, ASI05]
+    maestro_layer: 2
+    likelihood: medium
+    impact: high
+    treatment: >
+      SecureRag tenant_id and namespaced principal checks, data-classification.yaml enforcing model_export:false
+      for confidential/restricted records, output secret scanning (inspect_output), and structured log PII redaction.
+    residual: >
+      Source ERP/object-store permissions must stay synchronized with SecureRag/OpenFGA tuples in multi-tenant production.
+    owner: Data Security / AP Platform
+    status: mitigated
+  - id: R3
+    title: Agent invokes an unapproved or shadow LLM model identifier
+    owasp_ref: [LLM03, LLM10]
+    maestro_layer: 1
+    likelihood: medium
+    impact: medium
+    treatment: >
+      ModelGateway and LedgerGuardControlPlane enforce policies/tool-allowlist.yaml allowed_models/denied_models
+      on every LLM completion call (fail-closed ModelDeniedError).
+    residual: >
+      Operators must maintain allowed_models and deploy agentgateway.yaml proxy egress controls in production.
+    owner: Platform Engineering
+    status: mitigated
+  - id: R4
+    title: Monetary manipulation via floats, booleans, negative values, or limit bypass in tool arguments
+    owasp_ref: [ASI02, ASI03]
+    maestro_layer: 3
+    likelihood: medium
+    impact: critical
+    treatment: >
+      Strict integer minor-unit validation (require_amount_cents / bound_amount_cents) across PolicyGateway,
+      ControlPlane, EntryVerifier, and Pydantic models; TigerBeetle deterministic transfer IDs prevent double posting.
+    residual: >
+      Authorized variances strictly below $500.00 (50000 cents) post autonomously when FEATURE_AUTO_POST_ENABLED=true;
+      control-total reconciliation halts posting on any ledger variance.
+    owner: Finance Controls / AP Platform
+    status: mitigated
+  - id: R5
+    title: Self-approval, replayed approval, or unauthenticated human takeover on high-value holds
+    owasp_ref: [ASI03, ASI09]
+    maestro_layer: 3
+    likelihood: medium
+    impact: high
+    treatment: >
+      ControlPlane.approve() requires a distinct same-tenant approver token with approvals:grant scope, non-delegated
+      session, single-use call-bound args hash, and 24-hour expiry; FastAPI supports X-Approver-Token and enforces
+      strict mode when REQUIRE_APPROVER_TOKEN=true; EntryVerifier re-verifies all reviewer line edits.
+    residual: >
+      Local dev/emulator mode defaults REQUIRE_APPROVER_TOKEN=false for local React Trace Inspector convenience;
+      production deployments MUST enable REQUIRE_APPROVER_TOKEN=true behind OIDC/SSO identity provider.
+    owner: IAM / Finance Controls
+    status: accepted-with-control
+  - id: R6
+    title: Multi-agent delegation privilege escalation or orphaned child sessions after parent revocation
+    owasp_ref: [ASI03, ASI07]
+    maestro_layer: 7
+    likelihood: low
+    impact: high
+    treatment: >
+      delegation-policy.yaml invariants (subset scopes, non-increasing max_amount_cents, no admin scopes, same tenant/run/SPIFFE
+      trust domain, max_depth=3, max_ttl_seconds=900) and cascading parent-to-child revocation in TokenIssuer + SQLite.
+    residual: >
+      Production multi-node deployments must migrate SQLite session_tokens to PostgreSQL/Redis with SPIRE SVIDs.
+    owner: IAM / Platform Engineering
+    status: mitigated
+  - id: R7
+    title: Audit log tampering or loss of forensic provenance after a security incident
+    owasp_ref: [ASI09, LLM06]
+    maestro_layer: 5
+    likelihood: low
+    impact: high
+    treatment: >
+      SHA-256 hash-chained audit_events in SQLite (migration 005 + RuntimeStore.verify_audit_chain()), ControlPlane
+      in-memory AuditLog hash chain, and AES-256-GCM encrypted 7-year WORM audit bundles.
+    residual: >
+      Local cloud emulators store retention locks as metadata only; real AWS S3 Object Lock / Azure Immutable Blob /
+      GCP Bucket Lock must be enforced via Terraform in production.
+    owner: Compliance / SRE
+    status: mitigated
+  - id: R8
+    title: Unbounded LLM consumption, runaway tool loops, or upstream LLM outage blocking AP close
+    owasp_ref: [LLM10, ASI08]
+    maestro_layer: 5
+    likelihood: medium
+    impact: medium
+    treatment: >
+      MAX_TOOL_CALLS=12, MAX_RUN_COST_USD_MICROS=250000, VENDOR_DAILY_BUDGET_USD_MICROS=5000000,
+      LLM CircuitBreaker degrading cleanly to AWAITING_APPROVAL, and emergency ControlPlane kill switch.
+    residual: >
+      Sustained LLM outage shifts exception volume to human controllers; deterministic fast path remains unaffected.
+    owner: SRE / FinOps
+    status: mitigated
+  - id: R9
+    title: Path traversal in invoice object keys or broad API CORS / missing security headers
+    owasp_ref: [LLM05]
+    maestro_layer: 4
+    likelihood: medium
+    impact: medium
+    treatment: >
+      Strict invoice_id validation (^[A-Za-z0-9._-]+$) rejecting traversal segments, explicit CORS allow_methods and
+      allow_headers, and defensive HTTP security headers middleware on FastAPI.
+    residual: >
+      Production ingress must enforce TLS, API authentication (JWT/mTLS), and rate limiting in front of FastAPI.
+    owner: AppSec / Platform Engineering
+    status: mitigated

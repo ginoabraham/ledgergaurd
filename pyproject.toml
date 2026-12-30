@@ -49,24 +49,25 @@ dev = [
 
 [project.scripts]
 ledgerguard-api = "ledgerguard.api.main:run"
+eas-gate = "enterprise_ai_security.cli:main"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/ledgerguard"]
+packages = ["src/ledgerguard", "src/enterprise_ai_security"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-testpaths = ["tests", "evals"]
+testpaths = ["tests", "security-tests", "evals"]
 pythonpath = ["src", "."]
 filterwarnings = ["ignore::DeprecationWarning"]
 
 [tool.ruff]
 line-length = 120
 target-version = "py311"
-src = ["src", "tests", "evals", "scripts"]
+src = ["src", "tests", "security-tests", "evals", "scripts", "skills"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC"]
@@ -74,17 +75,18 @@ ignore = ["S101"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S"]
+"security-tests/**" = ["S"]
 "evals/**" = ["S"]
 "scripts/**" = ["S"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["ledgerguard"]
+known-first-party = ["ledgerguard", "enterprise_ai_security"]
 
 [tool.mypy]
 python_version = "3.11"
 strict = true
 mypy_path = "src"
-packages = ["ledgerguard"]
+packages = ["ledgerguard", "enterprise_ai_security"]
 warn_unused_ignores = false
 plugins = ["pydantic.mypy"]
 
@@ -113,10 +115,15 @@ module = [
     "structlog.*",
     "uvicorn",
     "jwt",
+    "jwt.*",
     "cryptography.*",
+    "agentmesh",
+    "agentmesh.*",
+    "nemoguardrails",
+    "nemoguardrails.*",
 ]
 ignore_missing_imports = true
 
 [tool.bandit]
-exclude_dirs = ["tests", "evals", "ui", ".venv", ".tools"]
+exclude_dirs = ["tests", "security-tests", "evals", "ui", ".venv", ".tools"]
 skips = []

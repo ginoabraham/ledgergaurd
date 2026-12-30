@@ -1,0 +1,16 @@
+# Loaded at runtime by SecureRag / LedgerGuardControlPlane.
+# Vendor policies and sanitized invoice extracts are internal (model_export: true).
+# Vendor banking details, tax IDs (EIN/SSN), and credentials are confidential/restricted (model_export: false).
+classifications:
+  public:
+    rag_scope: rag:read
+    model_export: true
+  internal:
+    rag_scope: rag:read
+    model_export: true
+  confidential:
+    rag_scope: rag:confidential
+    model_export: false
+  restricted:
+    rag_scope: rag:restricted
+    model_export: false
